@@ -18,10 +18,8 @@
 
 ## Not locally verified
 
-- GitHub CLI authentication.
-- OTE repository creation or push.
-- GitHub-hosted runner execution.
-- Cross-repository private/public access.
+- GitHub CLI availability (Git Credential Manager was used to publish).
+- Cross-repository private-repository access.
 - GitHub App or PAT permissions.
 - Real repository dispatch.
 - Live Cucumber/Maven execution.
@@ -52,8 +50,20 @@ appropriate GitHub Environment is configured. Dry-run validates Java/Maven
 availability and reports but does not execute Maven tests, send email, update
 the durable baseline, or call an LLM.
 
-## Publishing gate
+GitHub-hosted dry-run
+[49599611899](https://github.com/125355Kishore/optimal-test-execution/actions/runs/49599611899)
+succeeded with Temurin Java 17.0.21 and Maven 3.9.15. Both pinned repository
+checkouts passed validation and the stable report bundle was complete. The
+selection remained FULL (8 selected, 0 excluded); execution stayed
+`NOT_EXECUTED`. This confirms runner readiness only, not application
+availability or automation correctness.
 
-Publishing is blocked until the OTE repository URL is confirmed, GitHub CLI
-authentication succeeds, secret scanning passes, the full pytest suite passes,
-packaging succeeds, and workflow YAML parses.
+## Publication status
+
+OTE is published at
+https://github.com/125355Kishore/optimal-test-execution. The published commit
+is `df054af6a77d3745f1df3642dc44e07bda726762`. The full local pytest suite
+passed (175 tests), and the active workflow YAML parsed and completed a
+GitHub-hosted dry-run. Secret scanning with Gitleaks was not verified; prior
+installation attempts were blocked by network resets. Do not claim that scan
+passed.

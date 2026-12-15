@@ -664,3 +664,22 @@ application URL and ensure the corresponding GitHub Environment and
 credentials are configured. Deployment-trigger integration remains blocked
 until the application owner supplies a successful deployment event or
 workflow.
+
+### GitHub-hosted dry-run evidence
+
+Commit `df054af6a77d3745f1df3642dc44e07bda726762` completed workflow run
+[49599611899](https://github.com/125355Kishore/optimal-test-execution/actions/runs/49599611899)
+successfully. The hosted runner reported Temurin Java 17.0.21 and Maven
+3.9.15; the expected Maven project and Cucumber runner were found. Both exact
+checkouts and revision checks passed: application
+`e26be6baeae1ec20480217ff7ae9c8f59dad1da6`, baseline
+`8a024de0976c9f208f5784b6c2dfbce7781698a0`, automation
+`b762e9e3278758c7eadc3c2ed7c58d3578c3a08b`. The uploaded report bundle was
+`COMPLETE`, with 8 verified mappings, 0 inferred, 0 unknown, and
+`optimal_ready: true`. Requested `OPTIMAL` remained effective `FULL`; 8
+scenarios were selected and 0 excluded because fresh analysis found a shared
+dependency change, new functionality, shared configuration/package changes,
+and unsupported impact. Execution was `NOT_EXECUTED` (0 executed, 8 not
+executed); email was prepared-only and the baseline was not requested or
+advanced. This is runner and read-only analysis evidence, not test-execution
+evidence.
