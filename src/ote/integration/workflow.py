@@ -9,6 +9,7 @@ from ote.integration.inputs import (
     VALID_MODES,
     parse_github_repository_url,
     validate_github_credentials,
+    validate_test_application_url,
 )
 from ote.repositories.revision import FULL_SHA_PATTERN
 
@@ -57,6 +58,15 @@ def validate_workflow_environment(environment: dict[str, str]) -> dict[str, str]
     enable_llm = _parse_boolean(environment, "OTE_ENABLE_LLM", "false")
     if not dry_run and not authorize_execution:
         raise OTEError("Workflow execution requires explicit authorization.")
+    coverage_app_url = environment.get("COVERAGE_APP_URL", "").strip()
+    if not dry_run:
+        if not coverage_app_url:
+            raise OTEError(
+                "Authorized execution requires COVERAGE_APP_URL for the test environment."
+            )
+        validate_test_application_url(coverage_app_url, allow_local_http=False)
+    elif coverage_app_url:
+        validate_test_application_url(coverage_app_url)
     if (
         not dry_run
         and deployment_environment == "production"
@@ -107,6 +117,7 @@ def validate_workflow_environment(environment: dict[str, str]) -> dict[str, str]
         "dry_run": str(dry_run).lower(),
         "authorize_execution": str(authorize_execution).lower(),
         "update_baseline": str(update_baseline).lower(),
+        "coverage_app_url": coverage_app_url,
     }
 
 

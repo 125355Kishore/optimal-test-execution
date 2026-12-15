@@ -534,8 +534,9 @@ Stop here; do not activate GitHub Actions or begin the next phase.
 
 ## Phase 10: GitHub-Native Deployment Integration
 
-**Status: Production-ready templates and mocked validation implemented;
-live workflows remain inactive.**
+**Status: Dispatch templates and mocked validation implemented. The OTE
+workflow is active for dry-run validation; application-side deployment
+dispatch remains inactive.**
 
 ### Implemented
 
@@ -543,7 +544,7 @@ live workflows remain inactive.**
   after `deployment_status.state == success`, using the exact deployed SHA.
 - Added stable deployment IDs, repository-dispatch payload validation,
   SHA/repository allowlist checks, execution metadata, and deduplication keys.
-- Extended the inactive OTE workflow template with exact repository checkouts,
+- Extended the OTE workflow design with exact repository checkouts,
   pinned Python/Java setup, concurrency, timeout, protected environment
   approval, Maven runner setup, report artifacts, and baseline gating.
 - Added first-deployment baseline initialization using the deployed SHA.
@@ -561,14 +562,16 @@ live workflows remain inactive.**
 - Protected environment approval for production.
 - Repository variables for OTE repository, automation repository/commit,
   baseline, deployment environment, and execution mode.
-- Optional SMTP secrets and `OTE_AUTHORIZE_EMAIL=1` for approved reporting.
+- Optional SMTP secrets and explicit workflow email authorization for approved
+  reporting.
 
 ### Rollout and safety
 
 Rollout remains dry-run, authorized full-suite, shadow, OPTIMAL, reporting,
-and baseline stages. The templates are not installed as active workflows.
-No deployment, test execution, email, baseline update, or live LLM call is
-activated by unit testing or documentation.
+and baseline stages. The active OTE workflow's repository-dispatch path stays
+dry-run-only. The application deployment trigger remains a template and is
+not installed. No deployment, test execution, email, baseline update, or live
+LLM call is activated by unit testing or documentation.
 
 ## Recommended Initial Implementation Order
 
@@ -641,3 +644,51 @@ The existing Maven/Cucumber stack is retained. OTE will translate its manifest i
 ### Independent Project
 
 OTE remains in this workspace and is not integrated into application or automation source repositories until approval.
+
+## Phase 12: Runner Validation and Controlled Execution
+
+### Implemented
+
+- The active OTE workflow configures Java 17 for dry-run and execution jobs and
+  verifies Maven plus the checked-out Cucumber runner without starting tests.
+- Authorized execution requires an explicit authorization flag and a
+  non-local HTTPS `COVERAGE_APP_URL` on GitHub-hosted runners. The application
+  checkout, automation checkout, and application source remain read-only.
+- Stable GitHub report artifacts are emitted as
+  `execution_manifest.json`, `execution_report.json`, and
+  `test_results_summary.json`; they include pinned revisions and the workflow
+  run URL. Missing or invalid source reports are reported as incomplete.
+- Email is disabled by default. SMTP errors are explicitly recorded and fail
+  an authorized email run instead of being reported as success.
+- Baseline ancestry is validated. Rollback/divergent history forces FULL
+  selection and blocks baseline advancement. Workflow concurrency is scoped
+  to the deployment environment.
+
+### Validation and limitations
+
+- Focused Python tests and workflow YAML parsing pass.
+- The Java/Maven check is a runner smoke test only; no Maven test goal or real
+  automation scenario was executed.
+- The application workflow currently performs build/local UI-test work and
+  does not expose a deployment-success event. No post-deployment trigger was
+  installed or activated.
+- The existing automation `Config.properties` localhost URL is not usable
+  from the hosted OTE runner. No confirmed HTTPS non-production target was
+  available, so real test execution remains blocked.
+- SMTP delivery and durable baseline writes were not enabled or tested.
+  SMTP-level duplicate suppression is not guaranteed; email remains opt-in.
+- No baseline was advanced and no application/automation repository or
+  workflow was modified.
+
+### Remaining requirements before a real non-production run
+
+1. Confirm a reachable HTTPS development/staging application URL and configure
+   it as `COVERAGE_APP_URL` in the matching GitHub Environment.
+2. Confirm Java/Maven and cross-repository checkout prerequisites in an actual
+   GitHub-hosted dry-run.
+3. Perform an explicitly authorized non-production full-suite run before any
+   shadow/optimal rollout.
+4. Verify baseline-write permissions and initialize a baseline only from an
+   accepted successful execution.
+5. Add a deployment-success dispatch only after the application owner
+   identifies the real deployment workflow and provides authorization.

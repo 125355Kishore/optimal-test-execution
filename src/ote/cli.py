@@ -738,6 +738,7 @@ def main(argv: list[str] | None = None) -> int:
                 if report["summary"]["execution_status"]
                 in {"NOT_EXECUTED", "NO_TESTS_SELECTED", "COMPLETED"}
                 and report["baseline_update"]["status"] != "failed"
+                and report["email_notification"]["status"] != "failed"
                 else 1
             )
         if args.command == "validate-selection":

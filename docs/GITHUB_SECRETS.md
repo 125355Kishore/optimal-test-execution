@@ -29,6 +29,7 @@ configuration values are present.
 For each protected environment configure:
 
 - `OTE_LAST_SUCCESSFUL_APPLICATION_SHA`
+- `COVERAGE_APP_URL` (reachable HTTPS application URL for hosted-runner tests)
 - `OTE_APPLICATION_REPOSITORY_URL`
 - `OTE_AUTOMATION_REPOSITORY_URL`
 - `OTE_AUTOMATION_COMMIT`
@@ -37,6 +38,11 @@ For each protected environment configure:
 
 The workflow treats missing baseline variables as first-deployment state. It
 does not infer a deployed SHA from branch HEAD.
+
+Execution fails closed when `COVERAGE_APP_URL` is unset, malformed, or points
+to localhost from a GitHub-hosted runner. Dry-run does not require an
+application URL. SMTP settings and explicit email authorization are optional;
+email remains off unless separately authorized.
 
 ## Recommended GitHub App permissions
 

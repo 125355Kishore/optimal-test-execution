@@ -26,6 +26,10 @@ The template dispatches only for `deployment_status.state == success` and
 passes `github.event.deployment.sha`, not `github.sha`, as the deployed commit.
 It also sends a stable deployment ID and deployment URL.
 
+This template is not installed in the application repository. The currently
+inspected application workflow has no deployment stage or deployment-status
+event, so do not trigger OTE from its build completion.
+
 ## OTE responsibility
 
 OTE checks out exact SHAs, validates repository identity and worktrees, creates

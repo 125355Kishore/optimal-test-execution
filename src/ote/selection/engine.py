@@ -68,6 +68,7 @@ class TestSelectionEngine:
         mapping_report: dict,
         semantic_report: dict | None = None,
         requested_mode: str = "OPTIMAL",
+        safety_fallback_reasons: Iterable[str] = (),
     ) -> dict:
         requested = requested_mode.upper()
         if requested not in VALID_MODES:
@@ -83,6 +84,11 @@ class TestSelectionEngine:
         }
         all_ids = list(scenarios)
         fallback_reasons: list[str] = []
+        fallback_reasons.extend(
+            reason
+            for reason in safety_fallback_reasons
+            if isinstance(reason, str) and reason.strip()
+        )
         unresolved_impacts: list = []
 
         baseline = change_report.get("baseline_commit")

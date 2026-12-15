@@ -73,6 +73,38 @@ def parse_github_repository_url(value: str) -> tuple[str, str]:
     return identity, f"{owner}/{repository}"
 
 
+def validate_test_application_url(
+    value: str, *, allow_local_http: bool = True
+) -> None:
+    try:
+        parsed = urlparse(value)
+        port = parsed.port
+    except ValueError as exc:
+        raise OTEError("COVERAGE_APP_URL is malformed.") from exc
+    local_hosts = {"localhost", "127.0.0.1", "::1"}
+    if (
+        not parsed.hostname
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+        or parsed.scheme not in (
+            {"https", "http"} if allow_local_http else {"https"}
+        )
+        or (
+            parsed.scheme == "http"
+            and (
+                not allow_local_http
+                or parsed.hostname.casefold() not in local_hosts
+            )
+        )
+        or (port is not None and not 1 <= port <= 65535)
+    ):
+        raise OTEError(
+            "COVERAGE_APP_URL must be HTTPS, or HTTP on localhost, without credentials."
+        )
+
+
 def validate_request(request: IntegrationRequest) -> tuple[str, str]:
     app_identity, _ = parse_github_repository_url(
         request.application_repository_url
@@ -125,6 +157,13 @@ def validate_request(request: IntegrationRequest) -> tuple[str, str]:
             raise OTEError(
                 "Production execution requires protected-environment approval."
             )
+    coverage_app_url = os.environ.get("COVERAGE_APP_URL", "").strip()
+    if request.execute and not coverage_app_url:
+        raise OTEError(
+            "Authorized execution requires COVERAGE_APP_URL for the test environment."
+        )
+    if coverage_app_url:
+        validate_test_application_url(coverage_app_url)
     if request.update_baseline and not request.execute:
         raise OTEError("Baseline updates are permitted only after explicit execution.")
     if request.enable_llm and os.environ.get("OTE_ALLOW_LLM_CALLS") != "1":

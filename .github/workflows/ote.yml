@@ -13,6 +13,9 @@ on:
       baseline_commit:
         required: false
         type: string
+      deployment_url:
+        required: false
+        type: string
       automation_repository_url:
         required: true
         type: string
@@ -41,6 +44,10 @@ on:
         required: true
         type: boolean
         default: false
+      authorize_email:
+        required: true
+        type: boolean
+        default: false
   repository_dispatch:
     types: [ote_application_push]
 
@@ -48,7 +55,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ote-${{ github.event.client_payload.deployment_id || github.event.client_payload.application_commit || github.run_id }}
+  group: ote-${{ github.event.client_payload.deployment_environment || inputs.deployment_environment || 'development' }}
   cancel-in-progress: false
 
 jobs:
@@ -66,6 +73,9 @@ jobs:
       OTE_AUTOMATION_COMMIT: ${{ github.event.client_payload.automation_commit || inputs.automation_commit }}
       OTE_DEPLOYMENT_ENVIRONMENT: ${{ github.event.client_payload.deployment_environment || inputs.deployment_environment || 'development' }}
       OTE_REQUESTED_MODE: ${{ github.event.client_payload.requested_execution_mode || inputs.requested_execution_mode || 'OPTIMAL' }}
+      OTE_DEPLOYMENT_URL: ${{ github.event.client_payload.deployment_url || inputs.deployment_url || vars.COVERAGE_APP_URL }}
+      COVERAGE_APP_URL: ${{ github.event.client_payload.deployment_url || inputs.deployment_url || vars.COVERAGE_APP_URL }}
+      GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       OTE_DRY_RUN: ${{ github.event_name == 'repository_dispatch' && 'true' || inputs.dry_run }}
       OTE_AUTHORIZE_EXECUTION: ${{ github.event_name == 'workflow_dispatch' && inputs.authorize_execution || 'false' }}
       OTE_UPDATE_BASELINE: ${{ github.event_name == 'workflow_dispatch' && inputs.update_baseline || 'false' }}
@@ -73,7 +83,7 @@ jobs:
       OTE_BASELINE_WRITE_TOKEN: ${{ secrets.OTE_BASELINE_WRITE_TOKEN }}
       OTE_PRODUCTION_EXECUTION_APPROVED: ${{ vars.OTE_PRODUCTION_EXECUTION_APPROVED }}
       OTE_REPOSITORIES_PUBLIC: "true"
-      OTE_AUTHORIZE_EMAIL: "0"
+      OTE_AUTHORIZE_EMAIL: ${{ inputs.authorize_email == true && '1' || '0' }}
       OTE_SMTP_HOST: ${{ secrets.OTE_SMTP_HOST }}
       OTE_SMTP_PORT: ${{ secrets.OTE_SMTP_PORT }}
       OTE_SMTP_USERNAME: ${{ secrets.OTE_SMTP_USERNAME }}
@@ -113,14 +123,28 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Set up Java
-        if: env.OTE_DRY_RUN == 'false'
+      - name: Set up Java 17
         uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165
         with:
           distribution: temurin
           java-version: "17"
+          cache: maven
+          cache-dependency-path: automation/PIMS/pom.xml
+
+      - name: Verify automation runner toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          java -version
+          mvn --version
+          pom="$(find "$GITHUB_WORKSPACE/automation" -maxdepth 4 -type f -name pom.xml -print -quit)"
+          test -n "$pom"
+          runner="$(find "$(dirname "$pom")" -type f -path '*/src/test/java/testRunners/TestRunner.java' -print -quit)"
+          test -n "$runner"
+          printf 'Automation Maven project: %s\nCucumber runner: %s\n' "$pom" "$runner"
 
       - name: Run OTE pipeline
+        id: pipeline
         shell: bash
         run: |
           set -euo pipefail
@@ -138,6 +162,12 @@ jobs:
             --report-dir "${{ runner.temp }}/ote-reports"
             --database "${{ runner.temp }}/ote-state.sqlite3"
           )
+          if [[ -n "$OTE_DEPLOYMENT_URL" ]]; then
+            args+=(--deployment-url "$OTE_DEPLOYMENT_URL")
+          fi
+          if [[ "$OTE_AUTHORIZE_EMAIL" == "1" ]]; then
+            args+=(--authorize-email)
+          fi
           if [[ "$OTE_DRY_RUN" == "true" ]]; then
             args+=(--dry-run)
           else
@@ -146,6 +176,17 @@ jobs:
             [[ "$OTE_UPDATE_BASELINE" != "true" ]] || args+=(--update-baseline)
           fi
           python -m ote "${args[@]}"
+
+      - name: Create stable report bundle
+        if: always()
+        env:
+          OTE_PIPELINE_OUTCOME: ${{ steps.pipeline.outcome }}
+          GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python -m ote.integration.github_reports \
+            --report-dir "${{ runner.temp }}/ote-reports" \
+            --github-run-url "$GITHUB_RUN_URL" \
+            --pipeline-status "$OTE_PIPELINE_OUTCOME"
 
       - name: Advance durable environment baseline
         if: success() && env.OTE_DRY_RUN == 'false' && env.OTE_AUTHORIZE_EXECUTION == 'true' && env.OTE_UPDATE_BASELINE == 'true'

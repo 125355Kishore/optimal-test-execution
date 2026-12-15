@@ -352,11 +352,12 @@ local checkout paths cannot stand in for validated remote identities.
 
 The reviewable workflow template is
 `.github/workflow-templates/ote-integration.yml`, outside the active
-`.github/workflows/` directory. It supports manual dispatch and a
+`.github/workflows/` directory. The active OTE workflow is
+`.github/workflows/ote.yml`; it supports manual dispatch and a
 dry-run-only repository-dispatch path, uses exact-SHA checkouts with
-`persist-credentials: false`, and requests only `contents: read`. It is not
-installed or triggered by OTE. The application's existing workflow was
-inspected but not modified.
+`persist-credentials: false`, and requests only `contents: read`. The
+application-side deployment dispatch template remains inactive. The
+application's existing workflow was inspected but not modified.
 
 Workflow preflight validates allowlisted HTTPS GitHub URLs, full commit SHAs,
 mode/environment values, and required credentials. Dry-run is the default.
@@ -533,14 +534,16 @@ active workflow. Existing application workflows are not modified or triggered.
 
 ## 10. Phase 10 GitHub-Native Deployment Integration
 
-The application repository dispatches OTE only from a successful
-`deployment_status` event. The dispatch payload pins the deployed application
-SHA, automation SHA, environment, baseline (when available), mode, deployment
-URL, and stable deployment ID. Repository dispatch and workflow dispatch are
-fail-closed; no developer-local path or checkout is part of the contract.
+The inactive application-side template dispatches OTE only from a successful
+`deployment_status` event. Its payload pins the deployed application SHA,
+automation SHA, environment, baseline (when available), mode, deployment URL,
+and stable deployment ID. The actual application workflow inspected in Phase
+12 has no deployment stage or deployment-success event, so this trigger is
+not installed. The active OTE workflow's repository-dispatch path remains
+dry-run-only; manual execution requires explicit authorization.
 
-The OTE workflow template remains inactive under
-`.github/workflow-templates/`. It requires pinned Python/Java setup,
+The OTE workflow template remains under
+`.github/workflow-templates/`; the active OTE workflow uses pinned Python/Java setup,
 cross-repository read credentials, protected environments, explicit execution
 authorization, and explicit production approval. Maven is resolved only from
 the runner `PATH`; no local `C:\...` executable path is used.
@@ -551,9 +554,9 @@ uses the deployed SHA as an initialization baseline and never weakens selection
 safety. Concurrent deployments use deployment-specific concurrency keys.
 
 Email delivery is optional and prepared-only by default. SMTP delivery requires
-separate explicit authorization plus complete SMTP secrets and is never used
-for automatic live activation. GitHub workflow files are templates and must
-not be moved into `.github/workflows` or activated without approval.
+separate explicit authorization plus complete SMTP secrets. The active OTE
+workflow does not authorize email by default. The application-side deployment
+template must not be installed without approval.
 
 ## 11. Recommended Project Folder Structure
 
@@ -618,405 +621,46 @@ No other files are modified or created as part of the first task.
 - No existing workflows.
 - No deployments or test execution.
 
-*** Add File: docs/OTE_IMPLEMENTATION_PLAN.md
-# OTE Implementation Roadmap
-
-## Objective
-
-Create an independent, reusable Python OTE engine that identifies potentially impacted automation tests and produces safe, deterministic selection decisions. The first task is discovery and design only; implementation begins only after explicit approval.
-
-## Phase 1: Repository Discovery and Architecture
-
-### Work
-
-- Inspect application and automation repositories read-only.
-- Document architecture, frameworks, source layout, test layout, and CI.
-- Identify existing mapping behavior and integration constraints.
-- Define module boundaries and safety rules.
-
-### Deliverables
-
-- `docs/OTE_ARCHITECTURE.md`
-- `docs/OTE_IMPLEMENTATION_PLAN.md`
-
-### Completion Criteria
-
-- Both repositories are assessed from inspected commits.
-- No source repository files or workflows are modified.
-- Existing and proposed architecture are clearly separated.
-- Unknowns and risks are explicit.
-
-## Phase 2: Git Change Detection and Source Analysis
-
-### Work
-
-- Add repository connector with read-only checkout support.
-- Implement baseline resolution and environment-specific baseline storage.
-- Detect added, modified, deleted, and renamed files.
-- Classify source, test, generated, dependency, and configuration changes.
-- Extract changed symbols, routes, imports, exports, and configuration keys.
-- Support first deployment, merge commits, missing baselines, force pushes, and deleted files.
-
-### Outputs
-
-- Structured change metadata as JSON.
-- Auditable baseline decision and baseline source.
-- Full diff excerpts only where analysis needs them.
-
-### Tests
-
-- Single-file, multiple-file, deleted-file, rename, merge, missing-baseline, force-push, and first-deployment cases.
-
-### Completion Criteria
-
-- Exact deployed SHA is paired with a resolved baseline or a safe unknown state.
-- Generated and ignored paths do not affect source metadata unexpectedly.
-- Changes are represented consistently in JSON.
-
-## Phase 3: Automation Test Inventory and Mapping
-
-### Work
-
-- Implement framework discovery for Cucumber Gherkin, Java step definitions, and page objects.
-- Extract test IDs/names, scenarios, steps, tags, files, page objects, APIs, and Maven/Cucumber execution commands.
-- Store test and evidence relationships in SQLite.
-- Define replaceable knowledge-base interfaces.
-- Build framework and file-type adapters rather than assumptions.
-
-### Outputs
-
-- Searchable test inventory.
-- Feature/scenario/step-definition/page-object relationship map.
-- Provenance and mapping evidence.
-
-### Tests
-
-- Discovery of scenario outlines, backgrounds, tags, duplicates, missing glue, and page-object references.
-- Unknown framework behavior remains visible and does not invent tests.
-
-### Completion Criteria
-
-- Every selected test ID exists in the real inventory.
-- The inventory includes source path and execution command.
-- Ambiguous mappings retain evidence and unknown status.
-
-## Phase 4: Deterministic Test Selection
-
-### Work
-
-- Implement OPTIMAL, EXTENDED, FULL, DRY-RUN, and SHADOW modes.
-- Combine direct, indirect, shared dependency, criticality, verified mapping, and unknown evidence.
-- Implement safe-fallback precedence.
-- Define no-impact verification and mandatory critical regression rules.
-- Generate a test execution manifest.
-
-### Outputs
-
-- Selected test IDs.
-- Not-selected test IDs.
-- Selection reasons and evidence.
-- Fallback reason and unknown impacts.
-- Reduction percentage calculated from available tests.
-
-### Tests
-
-- Single and multiple changes, shared dependencies, APIs, UI changes, deleted functionality, unknown mappings, LLM failures, missing baseline, empty selection, and critical impacts.
-
-### Completion Criteria
-
-- Selection is deterministic without the LLM.
-- LLM failure cannot exclude tests.
-- Missing or critical unknowns cannot silently become no-impact.
-- Zero-selection decisions require verified evidence.
-
-## Phase 5: LLM Semantic Impact Analysis
-
-### Work
-
-- Implement Azure and OpenAI-compatible provider adapters.
-- Implement prompt construction with bounded code and structured repository metadata.
-- Add secret redaction and prompt-injection delimiters or equivalent controls.
-- Validate response JSON against Pydantic and JSON constraints.
-- Validate impacted IDs against the test inventory.
-- Implement retries, timeout, circuit-state handling, and cache boundaries.
-
-### Outputs
-
-- Structured impact analysis.
-- Change summary, features, modules, IDs, reasons, risk, confidence, unknowns, and full-regression recommendation.
-
-### Tests
-
-- Valid and malformed JSON.
-- Invented test IDs.
-- Prompt injection text.
-- Secret-like content.
-- Provider outage, timeout, and rate limit.
-- Unsupported provider and missing credentials.
-
-### Completion Criteria
-
-- Credentials are environment-only.
-- No repository secrets are sent to the provider.
-- Invalid LLM output is rejected or downgraded conservatively.
-- LLM evidence is never proof of exclusion.
-
-## Phase 6: Execution Orchestration
-
-### Work
-
-- Generate framework-neutral and Maven/Cucumber-specific execution manifests.
-- Preserve the existing Maven test framework.
-- Support dry-run, shadow, optimal, extended, and full execution.
-- Capture Maven exit status, Cucumber JSON, Extent HTML/PDF reports, logs, and duration.
-- Preserve SKIPPED/NOT SELECTED distinctions.
-
-### Tests
-
-- Selected scenario filter.
-- Full fallback.
-- Zero-change skip.
-- Framework failure.
-- Partial result parsing.
-- Cross-repository integration failure.
-
-### Completion Criteria
-
-- OTE can launch existing automation without modifying automation source.
-- Executed, failed, passed, error, skipped, and not-selected counts are accurate.
-- Reports never mark unexecuted tests as passed.
-
-## Phase 8: GitHub Actions Integration
-
-### Implemented
-
-- Added a review-only workflow template under `.github/workflow-templates/`.
-- Validate inputs and credentials before exact-SHA checkouts.
-- Use least-privilege read access; keep baseline writes separately authorized.
-- Preserve the application repository workflow.
-
-### Proposed Workflow Sequence
-
-```text
-Manual dispatch or dry-run-only OTE repository dispatch
-  -> exact-SHA repository checkout
-  -> change/source/dependency analysis
-  -> test inventory and impact analysis
-  -> manifest generation
-  -> existing Maven/Cucumber execution
-  -> artifact/report collection
-  -> report artifacts and conditional baseline advancement
-```
-
-### Completion Criteria
-
-- Proposed workflow is reviewable and does not activate or overwrite existing workflows.
-- Exact application SHA and automation revision are auditable.
-- Secrets use GitHub environment/secret access.
-- Dispatch and artifact failures have deterministic messages.
-- No email transport exists in the inspected repositories; none is invoked.
-
-## Phase 9: Controlled Optimal Selection Validation
-
-### Controlled validation
-
-`python -m ote validate-selection --mode controlled --dry-run --output
-validation-report.json` creates isolated temporary application and automation
-Git repositories. The synthetic application layout mirrors actual project
-areas (backend analyser/routes/services and frontend components), while names
-such as `TestCodeMapper`, `AccountService`, and `StatusBanner` are fixture
-symbols—not claims about current repository test outcomes. Each case uses the
-real Git change analyzer, application component discovery, dependency
-propagation, Cucumber inventory discovery, and selection engine. Temporary
-repositories are deleted after report generation.
-
-The eight controlled cases cover a single function, UI component, API
-behavior, shared utility, configuration, new functionality, independent
-module changes, and unsupported source change. Synthetic mapping records are
-explicitly labeled and are never merged into the persistent production
-knowledge base or presented as real repository evidence.
-
-### Selection metrics and comparison
-
-`ote.validation.accuracy` reports inventory/selection/exclusion counts,
-selection reduction, expected impacted scenarios, missed impacted scenarios,
-false-negative exclusions, and false-positive selections. Reduction is
-`(total - selected) / total * 100`; an impacted scenario excluded is a false
-negative, and an unaffected scenario selected is a false positive. Rates and
-counts are derived from supplied, revision-scoped impact evidence. Fallback
-selections may therefore have false-positive counts by design; these describe
-the cost of conservative safety, not a reason to weaken fallback.
-
-The Phase 8 pipeline emits a separate
-`selection-comparison-<id>.json` with mode, changed types/components/features,
-selection decisions and reasons, fallback reasons, mapping evidence references,
-and metrics. Its evidence scope is explicitly `real_repository_read_only`;
-it is not production accuracy evidence and contains no automation outcomes.
-
-### Shadow mode
-
-The existing `execute-tests --shadow --execute` path runs the complete
-discovered suite while retaining the proposed subset and exclusions in the
-execution report. Execution is still opt-in via `--execute`. Shadow reports
-record actual failed/error scenarios that would have been excluded and mark a
-comparison `COMPARED` only when full-suite outcomes are fully observed;
-timeouts, partial reports, unknown scenario IDs, and missing results remain
-`INCOMPLETE`. Passing tests are not proof that excluded scenarios are safe.
-
-`python -m ote validate-selection --mode shadow --manifest ... --app-repo ...
---automation-repo ... --dry-run --output ...` validates and plans the full
-shadow command without invoking Maven. An optional prior shadow execution
-report can be compared using `--execution-report`. This validation command
-does not execute tests; actual execution remains exclusively in the separately
-authorized execution CLI.
-
-### Safety and production readiness
-
-The selector requires complete scenario mapping coverage for Phase 8 pipeline
-manifests. Missing/duplicate mappings, stale revisions, unsupported scenario
-IDs, incomplete impact analysis, changed shared dependencies, unsupported
-source changes, shared configuration, and new functionality preserve FULL
-fallback. If an LLM adds an impact absent from deterministic evidence, or
-recommends full regression, the selector also falls back to FULL. LLM output
-cannot justify exclusion, and mocked provider validation does not make live
-provider claims.
-
-Synthetic validation demonstrates mechanics only. Production readiness still
-requires complete revision-pinned mappings and dependency evidence, a clean
-read-only real-repository validation, authorized full-suite shadow runs with
-fresh structured reports, review of every failed/error scenario, and enough
-independent change/outcome samples to justify an accuracy estimate. No
-production accuracy percentage is inferred from this fixture matrix.
-
-### Phase 9 controlled results
-
-The synthetic matrix produced safe OPTIMAL subsets for four cases: single
-function, UI component, API behavior, and multiple independent module changes.
-Each single-change case selected 1 of 8 scenarios (87.5% selection reduction);
-the two-module case selected 2 of 8 (75%). These subset cases had zero
-false-positive selections and zero false-negative exclusions against the
-synthetic component evidence. Shared utility, configuration, new
-functionality, and unsupported-source changes all fell back to FULL with zero
-false-negative exclusions; false positives are expected from those broader
-fallbacks. No automation tests or live LLM calls were made.
-
-The real pinned-repository comparison is generated separately by the Phase 8
-pipeline and is recorded as read-only analysis only. It must not be combined
-with the synthetic matrix as an accuracy sample.
-
-The fresh pinned run used application
-`e26be6baeae1ec20480217ff7ae9c8f59dad1da6`, baseline
-`8a024de0976c9f208f5784b6c2dfbce7781698a0`, and automation
-`b762e9e3278758c7eadc3c2ed7c58d3578c3a08b`. Identity, HEAD, baseline,
-worktree, manifest, scenario, command, and environment checks passed. It
-reported 8 verified mappings, 0 inferred, 0 unknown, and readiness `true`.
-Eight application files and 36 changed components affected the discovered
-`test-coverage-analysis` feature; all 8 scenarios were selected and none were
-excluded (requested `OPTIMAL`, effective `FULL`, reduction 0%). Fallback
-reasons included changed shared dependency, new functionality, shared
-configuration/package changes, and unsupported impact. The comparison's
-0 false-positive/0 false-negative counts are relative only to the same static
-impact evidence used to plan selection; without regression outcomes, they are
-not production accuracy measurements. Execution was `NOT_EXECUTED` (0
-executed, 8 not executed), and the baseline remained unchanged.
-
-## Phase 10: Reporting and Shadow-Mode Validation
-
-### Work
-
-- Add JSON, Markdown, and artifact reporting.
-- Include repository SHAs, baseline, changed files/functions, evidence, totals, execution outcomes, duration, fallback, and reduction.
-- Calculate execution reduction separately from runtime savings.
-- Implement shadow mode that executes full regression but records what optimal selection would choose.
-- Compare predicted selections against failures and calculate false negatives and other accuracy metrics.
-
-### Shadow Metrics
-
-- Test count and execution reduction.
-- Predicted impacted count.
-- Full-suite failures.
-- Failures OTE would have missed.
-- False-negative rate.
-- Fallback frequency.
-- Unknown-change frequency.
-- LLM and provider failure frequency.
-
-### Completion Criteria
-
-- Report schemas are validated.
-- Shadow evidence is reproducible.
-- No unexecuted test is reported as passed.
-- Accuracy claims include evidence and limitations.
-
-## Recommended Initial Implementation Order
-
-1. Configuration and project scaffolding.
-2. Git change analysis and JSON schema.
-3. Cucumber and Java automation test discovery.
-4. SQLite knowledge base.
-5. Deterministic selection and fallback.
-6. Azure/OpenAI provider adapter.
-7. Execution manifest and Maven/Cucumber adapter.
-8. Proposed GitHub Actions integration.
-9. Reporting and shadow validation.
-
-No implementation dependency should force the application or automation repositories to be modified.
-
-## Cross-Cutting Test Strategy
-
-### Unit Tests
-
-- Git diff parsing.
-- Added/deleted/renamed file handling.
-- Cucumber/Java discovery.
-- Dependency graph traversal.
-- Mapping evidence.
-- Schema validation.
-- Secret redaction.
-- Selection rules.
-
-### Integration Tests
-
-- Real fixture repositories.
-- Baseline-to-deployed commit analysis.
-- Cucumber inventory to Maven filter mapping.
-- Provider adapter contract.
-- Shadow selection against fixture failures.
-- GitHub workflow input validation.
-
-### Validation Cases
-
-- Single-function changes.
-- Multiple-module changes.
-- Shared dependency changes.
-- API changes.
-- UI changes.
-- New features.
-- Deleted functionality.
-- Unknown mappings.
-- LLM failures.
-- Missing baselines.
-- Empty selections.
-- Cross-repository integration failures.
-
-## Architecture Decision Record
-
-### SQLite
-
-Selected for initial inventory and evidence storage because it is local, simple, auditable, and available in Python.
-
-### Python
-
-Selected for modular engine design, Git and parser tooling, test automation, and provider abstraction.
-
-### Tree-sitter
-
-Recommended for language-aware source parsing, with native parsers or conservative text/AST fallbacks only where needed.
-
-### Cucumber Filter
-
-The existing Maven/Cucumber stack is retained. OTE will translate its manifest into a Cucumber name filter without rewriting or replacing automation code.
-
-### Independent Project
-
-OTE remains in this workspace and is not integrated into application or automation source repositories until approval.
+## Phase 12: Controlled Runner, Reporting, and Execution Readiness
+
+The active OTE workflow now prepares Java 17 on dry-runs and verifies that the
+GitHub-hosted runner has Maven and the expected Cucumber runner source. This
+check does not invoke Maven test goals. A run bundles the fresh manifest and
+execution report as `execution_manifest.json` and `execution_report.json`,
+plus `test_results_summary.json` containing actual OTE status, scenario
+counts, pinned revisions, and the GitHub Actions run URL. Missing or
+out-of-scope report files produce an explicit incomplete status, not a
+success-shaped report.
+
+Authorized execution requires an explicit execution flag and a configured
+`COVERAGE_APP_URL`. On GitHub-hosted runners the URL must be HTTPS; localhost
+is rejected because it refers to the runner itself unless a service is
+explicitly started in that job. The exact test URL is not currently
+established. Email remains disabled by default. If explicitly authorized,
+SMTP failures are recorded in the integration report and fail the workflow;
+cross-run SMTP de-duplication is not guaranteed, so automatic email is not
+enabled. Baseline writes remain opt-in, require their separate token, and only
+advance after complete successful execution. A non-descendant/rollback
+revision forces FULL selection and cannot advance the baseline. Runs are
+serialized per deployment environment to reduce baseline races.
+
+### Real environment findings and blockers
+
+The inspected application workflow runs on pushes, pull requests, or manual
+dispatch; it builds the application and starts local services for its existing
+UI automation. It has no deployment stage or deployment-success event.
+Therefore an OTE post-deployment trigger cannot be connected safely without
+an actual deployment workflow/event; a build completion is not treated as a
+deployment. The automation configuration points to localhost, which is not a
+usable deployed target from a separate hosted runner. Only the `development`
+GitHub Environment is confirmed in the current repository review; a reachable
+development/staging URL, SMTP configuration, and durable baseline write
+permissions have not been verified.
+
+Accordingly, Phase 12 runner verification is dry-run only. No Maven/Cucumber
+tests, deployment, email, LLM request, or baseline update was performed. To
+authorize a real non-production run, first provide/confirm the HTTPS test
+application URL and ensure the corresponding GitHub Environment and
+credentials are configured. Deployment-trigger integration remains blocked
+until the application owner supplies a successful deployment event or
+workflow.

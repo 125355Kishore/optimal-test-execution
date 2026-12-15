@@ -93,6 +93,7 @@ def build_email_payload(report: dict) -> dict:
         "application_commit": summary.get("application_commit"),
         "deployment_environment": report.get("deployment_environment"),
         "deployment_url": report.get("deployment_url"),
+        "github_actions_run_url": report.get("github_actions_run_url"),
         "requested_mode": summary.get("requested_mode"),
         "effective_mode": summary.get("effective_mode"),
         "total_scenarios": summary.get("total_scenarios"),

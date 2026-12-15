@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import smtplib
 import subprocess
 import uuid
 from pathlib import Path, PurePosixPath
@@ -133,6 +134,14 @@ class OTEIntegrationOrchestrator:
             selection_mapping,
             semantic_report,
             requested_mode=self.request.requested_mode,
+            safety_fallback_reasons=(
+                (
+                    "Baseline is not an ancestor of the pinned application revision "
+                    "(rollback or divergent history); full regression is required"
+                )
+                if application_revision.get("baseline_is_ancestor") is False
+                else ()
+            ),
         )
         manifest["application_repository_identity"] = app_identity
         manifest["automation_repository_identity"] = automation_identity
@@ -192,6 +201,7 @@ class OTEIntegrationOrchestrator:
             app_identity,
             baseline,
             execution_report,
+            baseline_is_ancestor=application_revision.get("baseline_is_ancestor"),
         )
         execution_report["baseline_update"] = baseline_update
         store.persist_execution(execution_report)
@@ -217,6 +227,7 @@ class OTEIntegrationOrchestrator:
             "deployment_environment": environment,
             "deployment_id": self.request.deployment_id,
             "deployment_url": self.request.deployment_url,
+            "github_actions_run_url": os.environ.get("GITHUB_RUN_URL"),
             "execution_id": self.request.execution_id,
             "first_deployment": first_deployment,
             "application_repository_url": self.request.application_repository_url,
@@ -391,6 +402,8 @@ class OTEIntegrationOrchestrator:
         application_identity: str,
         baseline: str,
         execution_report: dict,
+        *,
+        baseline_is_ancestor: bool | None,
     ) -> dict:
         if not self.request.update_baseline:
             return {
@@ -401,6 +414,14 @@ class OTEIntegrationOrchestrator:
             return {
                 "status": "not_advanced",
                 "reason": "Dry-run execution cannot advance a baseline.",
+            }
+        if baseline_is_ancestor is False:
+            return {
+                "status": "not_advanced",
+                "reason": (
+                    "Pinned application revision is not a descendant of the current "
+                    "baseline; baseline remains unchanged."
+                ),
             }
         if execution_report.get("execution_status") != "COMPLETED":
             return {
@@ -435,21 +456,33 @@ class OTEIntegrationOrchestrator:
         try:
             smtp_port = int(os.environ.get("OTE_SMTP_PORT", "0") or "0")
         except ValueError as exc:
-            raise OTEError("OTE_SMTP_PORT must be an integer.") from exc
-        result = send_email_payload(
-            report,
-            authorized=authorized,
-            smtp_host=os.environ.get("OTE_SMTP_HOST", "").strip(),
-            smtp_port=smtp_port,
-            smtp_username=os.environ.get("OTE_SMTP_USERNAME", "").strip(),
-            smtp_password=os.environ.get("OTE_SMTP_PASSWORD", "").strip(),
-            sender=os.environ.get("OTE_EMAIL_SENDER", "").strip(),
-            recipients=[
-                item.strip()
-                for item in os.environ.get("OTE_EMAIL_RECIPIENTS", "").split(",")
-                if item.strip()
-            ],
-        )
+            result = {
+                "status": "failed",
+                "sent": False,
+                "reason": "OTE_SMTP_PORT must be an integer.",
+            }
+        else:
+            try:
+                result = send_email_payload(
+                    report,
+                    authorized=authorized,
+                    smtp_host=os.environ.get("OTE_SMTP_HOST", "").strip(),
+                    smtp_port=smtp_port,
+                    smtp_username=os.environ.get("OTE_SMTP_USERNAME", "").strip(),
+                    smtp_password=os.environ.get("OTE_SMTP_PASSWORD", "").strip(),
+                    sender=os.environ.get("OTE_EMAIL_SENDER", "").strip(),
+                    recipients=[
+                        item.strip()
+                        for item in os.environ.get("OTE_EMAIL_RECIPIENTS", "").split(",")
+                        if item.strip()
+                    ],
+                )
+            except (OTEError, OSError, smtplib.SMTPException) as exc:
+                result = {
+                    "status": "failed",
+                    "sent": False,
+                    "reason": f"Email delivery failed ({type(exc).__name__}).",
+                }
         result["payload"] = build_email_payload(report)
         return result
 
@@ -477,6 +510,7 @@ class OTEIntegrationOrchestrator:
             "selection_reasons": manifest["selection_reasons"],
             "fallback_reasons": manifest["fallback_reasons"],
             "execution_status": execution_report["execution_status"],
+            "executed_scenarios": execution_report.get("executed_scenarios", 0),
             "passed": execution_report.get("passed", 0),
             "failed": execution_report.get("failed", 0),
             "errors": execution_report.get("errors", 0),

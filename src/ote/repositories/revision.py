@@ -125,6 +125,7 @@ class GitRevisionValidator:
             )
 
         baseline_available = None
+        baseline_is_ancestor = None
         if baseline_commit is not None:
             if not FULL_SHA_PATTERN.fullmatch(baseline_commit):
                 raise OTEError("Baseline revision must be a full Git commit SHA.")
@@ -134,6 +135,16 @@ class GitRevisionValidator:
             if baseline.returncode != 0:
                 raise OTEError(f"Baseline commit is unavailable: {baseline_commit}")
             baseline_available = True
+            ancestry = self._run(
+                root,
+                "merge-base",
+                "--is-ancestor",
+                baseline_commit,
+                expected_commit,
+            )
+            if ancestry.returncode not in {0, 1}:
+                raise OTEError("Could not establish baseline commit ancestry.")
+            baseline_is_ancestor = ancestry.returncode == 0
 
         status = self._run(root, "status", "--porcelain", "--untracked-files=all")
         if status.returncode != 0:
@@ -149,5 +160,6 @@ class GitRevisionValidator:
             "head": head,
             "expected_commit": expected_commit.lower(),
             "baseline_available": baseline_available,
+            "baseline_is_ancestor": baseline_is_ancestor,
             "worktree_clean": is_clean,
         }
