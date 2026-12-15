@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ote-engine"
+version = "0.1.0"
+description = "Optimal Test Execution - Git change and source analysis engine"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+ote = "ote.cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+packages = [
+  "ote",
+  "ote.change_analysis",
+  "ote.source_analysis",
+  "ote.test_discovery",
+  "ote.knowledge_base",
+  "ote.application_features",
+  "ote.mapping",
+  "ote.llm",
+  "ote.selection",
+  "ote.execution",
+  "ote.repositories",
+  "ote.integration",
+  "ote.validation",
+]
+
+[tool.pytest.ini_options]
+python_files = ["test_*.py"]
+testpaths = ["tests"]
+addopts = "-ra"

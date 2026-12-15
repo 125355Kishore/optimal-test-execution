@@ -1,0 +1,256 @@
+name: OTE cross-repository validation
+
+on:
+  workflow_dispatch:
+    inputs:
+      application_repository_url:
+        description: HTTPS GitHub URL for the application repository
+        required: true
+        type: string
+      application_commit:
+        description: Full application commit SHA
+        required: true
+        type: string
+      baseline_commit:
+        description: Full baseline SHA; defaults to the environment baseline variable
+        required: false
+        type: string
+      automation_repository_url:
+        description: HTTPS GitHub URL for the automation repository
+        required: true
+        type: string
+      automation_commit:
+        description: Full automation commit SHA
+        required: true
+        type: string
+      deployment_environment:
+        description: Protected GitHub environment and baseline namespace
+        required: true
+        type: choice
+        options:
+          - development
+          - staging
+          - production
+      requested_execution_mode:
+        description: Selection policy requested from OTE
+        required: true
+        type: choice
+        default: OPTIMAL
+        options:
+          - OPTIMAL
+          - EXTENDED
+          - FULL
+      dry_run:
+        description: Generate a fresh selection and plan without running Maven
+        required: true
+        type: boolean
+        default: true
+      authorize_execution:
+        description: Explicitly authorize automation test execution
+        required: true
+        type: boolean
+        default: false
+      update_baseline:
+        description: Advance the environment baseline only after complete passing execution
+        required: true
+        type: boolean
+        default: true
+      enable_llm:
+        description: Explicitly enable semantic analysis (requires OTE LLM configuration)
+        required: true
+        type: boolean
+        default: false
+      deployment_id:
+        description: Stable deployment/event identifier for deduplication
+        required: false
+        type: string
+      deployment_url:
+        description: HTTPS URL of the successful deployment
+        required: false
+        type: string
+      execution_id:
+        description: Optional OTE execution ID supplied by the deployment dispatcher
+        required: false
+        type: string
+  repository_dispatch:
+    types:
+      - ote_application_push
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ote-validation-${{ github.event.client_payload.deduplication_key || github.event.client_payload.deployment_id || inputs.execution_id || inputs.deployment_id || inputs.application_commit }}
+  cancel-in-progress: false
+
+jobs:
+  validate-and-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment:
+      name: ${{ github.event.client_payload.deployment_environment || inputs.deployment_environment || 'development' }}
+    env:
+      PYTHONPATH: ${{ github.workspace }}/src
+      OTE_APPLICATION_REPOSITORY_URL: ${{ github.event.client_payload.application_repository_url || inputs.application_repository_url }}
+      OTE_APPLICATION_COMMIT: ${{ github.event.client_payload.application_commit || inputs.application_commit }}
+      OTE_BASELINE_COMMIT: ${{ github.event.client_payload.baseline_commit || inputs.baseline_commit || vars.OTE_LAST_SUCCESSFUL_APPLICATION_SHA }}
+      OTE_AUTOMATION_REPOSITORY_URL: ${{ github.event.client_payload.automation_repository_url || inputs.automation_repository_url }}
+      OTE_AUTOMATION_COMMIT: ${{ github.event.client_payload.automation_commit || inputs.automation_commit }}
+      OTE_DEPLOYMENT_ENVIRONMENT: ${{ github.event.client_payload.deployment_environment || inputs.deployment_environment }}
+      OTE_REQUESTED_MODE: ${{ github.event.client_payload.requested_execution_mode || inputs.requested_execution_mode || 'OPTIMAL' }}
+      OTE_DRY_RUN: ${{ github.event_name == 'repository_dispatch' && 'true' || inputs.dry_run }}
+      OTE_AUTHORIZE_EXECUTION: ${{ github.event_name == 'workflow_dispatch' && inputs.authorize_execution || 'false' }}
+      OTE_UPDATE_BASELINE: ${{ github.event_name == 'workflow_dispatch' && inputs.update_baseline || 'false' }}
+      OTE_ENABLE_LLM: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_llm || 'false' }}
+      OTE_DEPLOYMENT_ID: ${{ github.event.client_payload.deployment_id || inputs.deployment_id || '' }}
+      OTE_DEPLOYMENT_URL: ${{ github.event.client_payload.deployment_url || inputs.deployment_url || '' }}
+      OTE_EXECUTION_ID: ${{ github.event.client_payload.ote_execution_id || inputs.execution_id || '' }}
+      OTE_CROSS_REPO_READ_TOKEN: ${{ secrets.OTE_CROSS_REPO_READ_TOKEN }}
+      OTE_BASELINE_WRITE_TOKEN: ${{ secrets.OTE_BASELINE_WRITE_TOKEN }}
+      OTE_PRODUCTION_EXECUTION_APPROVED: ${{ vars.OTE_PRODUCTION_EXECUTION_APPROVED }}
+      OTE_ALLOW_LLM_CALLS: ${{ vars.OTE_ALLOW_LLM_CALLS }}
+      OTE_LLM_PROVIDER: ${{ vars.OTE_LLM_PROVIDER }}
+      OTE_LLM_MODEL: ${{ vars.OTE_LLM_MODEL }}
+      OTE_LLM_ENDPOINT: ${{ secrets.OTE_LLM_ENDPOINT }}
+      OTE_LLM_API_VERSION: ${{ secrets.OTE_LLM_API_VERSION }}
+      OTE_LLM_API_KEY: ${{ secrets.OTE_LLM_API_KEY }}
+      OTE_AUTHORIZE_EMAIL: ${{ vars.OTE_AUTHORIZE_EMAIL || '0' }}
+      OTE_SMTP_HOST: ${{ secrets.OTE_SMTP_HOST }}
+      OTE_SMTP_PORT: ${{ secrets.OTE_SMTP_PORT }}
+      OTE_SMTP_USERNAME: ${{ secrets.OTE_SMTP_USERNAME }}
+      OTE_SMTP_PASSWORD: ${{ secrets.OTE_SMTP_PASSWORD }}
+      OTE_EMAIL_SENDER: ${{ vars.OTE_EMAIL_SENDER }}
+      OTE_EMAIL_RECIPIENTS: ${{ vars.OTE_EMAIL_RECIPIENTS }}
+      COVERAGE_APP_URL: ${{ vars.COVERAGE_APP_URL }}
+      OTE_REPORT_DIR: ${{ runner.temp }}/ote-reports
+      OTE_DATABASE: ${{ runner.temp }}/ote-state.sqlite3
+    steps:
+      - name: Check out OTE
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Validate inputs and required credentials
+        id: validate
+        run: python -m ote.integration.workflow
+
+      - name: Check out application at pinned SHA
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: ${{ steps.validate.outputs.application_repository }}
+          ref: ${{ steps.validate.outputs.application_commit }}
+          path: application
+          token: ${{ secrets.OTE_CROSS_REPO_READ_TOKEN }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check out automation at pinned SHA
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: ${{ steps.validate.outputs.automation_repository }}
+          ref: ${{ steps.validate.outputs.automation_commit }}
+          path: automation
+          token: ${{ secrets.OTE_CROSS_REPO_READ_TOKEN }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Java for explicitly authorized execution
+        if: env.OTE_DRY_RUN == 'false' && env.OTE_AUTHORIZE_EXECUTION == 'true'
+        uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Generate fresh selection and execution report
+        id: ote
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          args=(
+            run-pipeline
+            --app-repo "$GITHUB_WORKSPACE/application"
+            --app-url "$OTE_APPLICATION_REPOSITORY_URL"
+            --app-commit "$OTE_APPLICATION_COMMIT"
+            --baseline-commit "$OTE_BASELINE_COMMIT"
+            --automation-repo "$GITHUB_WORKSPACE/automation"
+            --automation-url "$OTE_AUTOMATION_REPOSITORY_URL"
+            --automation-commit "$OTE_AUTOMATION_COMMIT"
+            --environment "$OTE_DEPLOYMENT_ENVIRONMENT"
+            --mode "$OTE_REQUESTED_MODE"
+            --report-dir "$OTE_REPORT_DIR"
+            --database "$OTE_DATABASE"
+          )
+
+          if [[ -n "$OTE_DEPLOYMENT_ID" ]]; then
+            args+=(--deployment-id "$OTE_DEPLOYMENT_ID")
+          fi
+          if [[ -n "$OTE_DEPLOYMENT_URL" ]]; then
+            args+=(--deployment-url "$OTE_DEPLOYMENT_URL")
+          fi
+          if [[ -n "$OTE_EXECUTION_ID" ]]; then
+            args+=(--execution-id "$OTE_EXECUTION_ID")
+          fi
+          if [[ "$OTE_AUTHORIZE_EMAIL" == "1" ]]; then
+            args+=(--authorize-email)
+          fi
+
+          if [[ "$OTE_DRY_RUN" == "true" ]]; then
+            args+=(--dry-run)
+          else
+            args+=(--execute --authorize-execution)
+            if [[ "$OTE_DEPLOYMENT_ENVIRONMENT" == "production" ]]; then
+              args+=(--authorize-production)
+            fi
+            if [[ "$OTE_UPDATE_BASELINE" == "true" ]]; then
+              args+=(--update-baseline)
+            fi
+          fi
+
+          if [[ "$OTE_ENABLE_LLM" == "true" ]]; then
+            args+=(--enable-llm)
+          fi
+
+          python -m ote "${args[@]}"
+
+      - name: Advance durable environment baseline
+        if: success() && env.OTE_DRY_RUN == 'false' && env.OTE_AUTHORIZE_EXECUTION == 'true' && env.OTE_UPDATE_BASELINE == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.OTE_BASELINE_WRITE_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          report="$(find "$OTE_REPORT_DIR" -maxdepth 1 -type f -name 'ote-integration-report-*.json' -print -quit)"
+          test -n "$report"
+          python -c 'import json,sys; r=json.load(open(sys.argv[1], encoding="utf-8")); assert r["baseline_update"]["status"] == "advanced" and r["summary"]["execution_status"] == "COMPLETED"' "$report"
+          gh variable set OTE_LAST_SUCCESSFUL_APPLICATION_SHA \
+            --env "$OTE_DEPLOYMENT_ENVIRONMENT" \
+            --body "$OTE_APPLICATION_COMMIT"
+
+      - name: Add OTE summary to workflow
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          report="$(find "$OTE_REPORT_DIR" -maxdepth 1 -type f -name 'ote-integration-report-*.json' -print -quit || true)"
+          if [[ -z "$report" ]]; then
+            echo "OTE integration report was not generated." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          python -c 'import json,sys; r=json.load(open(sys.argv[1], encoding="utf-8")); s=r["summary"]; print("| Field | Value |\n|---|---|\n| Application commit | `{}` |\n| Baseline commit | `{}` |\n| Automation commit | `{}` |\n| Requested / effective mode | {} / {} |\n| Selected / excluded | {} / {} |\n| Execution status | {} |\n| Passed / failed / errors / skipped | {} / {} / {} / {} |\n| Not executed / not selected | {} / {} |".format(s["application_commit"],s["baseline_commit"],s["automation_commit"],s["requested_mode"],s["effective_mode"],s["selected_scenarios"],s["excluded_scenarios"],s["execution_status"],s["passed"],s["failed"],s["errors"],s["skipped"],s["not_executed"],s["not_selected"]))' "$report" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload OTE reports and audit database
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ote-integration-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/ote-reports/
+            ${{ runner.temp }}/ote-state.sqlite3
+          if-no-files-found: warn
+          retention-days: 30

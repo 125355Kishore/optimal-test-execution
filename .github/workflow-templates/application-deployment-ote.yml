@@ -1,0 +1,72 @@
+name: Dispatch OTE after successful deployment
+
+on:
+  deployment_status:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: application-deployment-${{ github.event.deployment.id }}
+  cancel-in-progress: false
+
+jobs:
+  dispatch-ote:
+    if: github.event_name == 'deployment_status' && github.event.deployment_status.state == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ secrets.OTE_DISPATCH_TOKEN }}
+      OTE_REPOSITORY: ${{ vars.OTE_REPOSITORY }}
+      OTE_APPLICATION_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+      OTE_AUTOMATION_REPOSITORY_URL: ${{ vars.OTE_AUTOMATION_REPOSITORY_URL }}
+      OTE_AUTOMATION_COMMIT: ${{ vars.OTE_AUTOMATION_COMMIT }}
+      OTE_BASELINE_COMMIT: ${{ vars.OTE_LAST_SUCCESSFUL_APPLICATION_SHA }}
+      OTE_DEPLOYMENT_ENVIRONMENT: ${{ github.event.deployment.environment || 'staging' }}
+      OTE_REQUESTED_MODE: ${{ vars.OTE_REQUESTED_MODE || 'OPTIMAL' }}
+    steps:
+      - name: Dispatch exact deployed revision
+        env:
+          DEPLOYMENT_ID: ${{ github.event.deployment.id }}
+          DEPLOYMENT_URL: ${{ github.event.deployment_status.target_url || github.event.deployment_status.environment_url || '' }}
+          APPLICATION_COMMIT: ${{ github.event.deployment.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$OTE_REPOSITORY" || -z "$OTE_AUTOMATION_REPOSITORY_URL" || -z "$OTE_AUTOMATION_COMMIT" ]]; then
+            echo "::error::OTE repository variables and automation pin are required."
+            exit 1
+          fi
+
+          python - <<'PY'
+          import json
+          import os
+          payload = {
+              "deployment_id": os.environ["DEPLOYMENT_ID"],
+              "application_repository_url": os.environ["OTE_APPLICATION_REPOSITORY_URL"],
+              "application_commit": os.environ["APPLICATION_COMMIT"],
+              "automation_repository_url": os.environ["OTE_AUTOMATION_REPOSITORY_URL"],
+              "automation_commit": os.environ["OTE_AUTOMATION_COMMIT"],
+              "deployment_environment": os.environ["OTE_DEPLOYMENT_ENVIRONMENT"],
+              "requested_execution_mode": os.environ["OTE_REQUESTED_MODE"],
+              "deployment_url": os.environ["DEPLOYMENT_URL"],
+          }
+          if os.environ.get("OTE_BASELINE_COMMIT"):
+              payload["baseline_commit"] = os.environ["OTE_BASELINE_COMMIT"]
+          print(json.dumps(payload))
+          PY
+          > /tmp/ote-payload.json
+
+          python - <<'PY' > /tmp/ote-dispatch.json
+          import json
+          from pathlib import Path
+          print(json.dumps({
+              "event_type": "ote_application_push",
+              "client_payload": json.loads(Path("/tmp/ote-payload.json").read_text()),
+          }))
+          PY
+          gh api \
+            --method POST \
+            -H "Accept: application/vnd.github+json" \
+            --input /tmp/ote-dispatch.json \
+            "/repos/$OTE_REPOSITORY/dispatches"
