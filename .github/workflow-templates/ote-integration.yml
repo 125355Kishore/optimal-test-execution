@@ -145,7 +145,7 @@ jobs:
           repository: ${{ steps.validate.outputs.application_repository }}
           ref: ${{ steps.validate.outputs.application_commit }}
           path: application
-          token: ${{ secrets.OTE_CROSS_REPO_READ_TOKEN }}
+          token: ${{ secrets.OTE_CROSS_REPO_READ_TOKEN || github.token }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -155,7 +155,7 @@ jobs:
           repository: ${{ steps.validate.outputs.automation_repository }}
           ref: ${{ steps.validate.outputs.automation_commit }}
           path: automation
-          token: ${{ secrets.OTE_CROSS_REPO_READ_TOKEN }}
+          token: ${{ secrets.OTE_CROSS_REPO_READ_TOKEN || github.token }}
           fetch-depth: 0
           persist-credentials: false
 
