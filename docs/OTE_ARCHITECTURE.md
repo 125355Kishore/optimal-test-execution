@@ -633,44 +633,65 @@ out-of-scope report files produce an explicit incomplete status, not a
 success-shaped report.
 
 Authorized execution requires an explicit execution flag and a configured
-`COVERAGE_APP_URL`. On GitHub-hosted runners the URL must be HTTPS; localhost
-is rejected because it refers to the runner itself unless a service is
-explicitly started in that job. The exact test URL is not currently
-established. Email remains disabled by default. If explicitly authorized,
-SMTP failures are recorded in the integration report and fail the workflow;
-cross-run SMTP de-duplication is not guaranteed, so automatic email is not
-enabled. Baseline writes remain opt-in, require their separate token, and only
-advance after complete successful execution. A non-descendant/rollback
-revision forces FULL selection and cannot advance the baseline. Runs are
-serialized per deployment environment to reduce baseline races.
+`COVERAGE_APP_URL`. A standalone OTE job on a hosted runner requires HTTPS.
+The application integration may use localhost only because it starts the
+application services and OTE in the same job; the successful run below
+validated this arrangement. Email remains disabled by default. If explicitly
+authorized, SMTP failures are recorded in the integration report and fail
+the workflow; cross-run SMTP de-duplication is not guaranteed, so automatic
+email is not enabled. Baseline writes remain opt-in, require their separate
+token, and only advance after complete successful execution. A
+non-descendant/rollback revision forces FULL selection and cannot advance the
+baseline. Runs are serialized per deployment environment to reduce baseline
+races.
 
 The integration CLI accepts `SHADOW`: it generates an OPTIMAL impact
 prediction, retains that selection in the manifest, and executes the full
 scenario inventory for comparison. Requested mode and actual execution mode
 are reported separately.
 
-### Real environment findings and blockers
+### Application workflow integration and live validation
 
-The inspected application workflow runs on pushes, pull requests, or manual
-dispatch; it builds the application and starts local services for its existing
-UI automation. It has no deployment stage or deployment-success event.
-Therefore an OTE post-deployment trigger cannot be connected safely without
-an actual deployment workflow/event; a build completion is not treated as a
-deployment. The automation configuration points to localhost, which is not a
-usable deployed target from a separate hosted runner. Only the `development`
-GitHub Environment is confirmed in the current repository review; a reachable
-development/staging URL, SMTP configuration, and durable baseline write
-permissions have not been verified.
+OTE is integrated into the existing application UI automation job, after the
+application and its localhost services start. The job checks out the
+application at the triggering revision, automation at
+`b762e9e3278758c7eadc3c2ed7c58d3578c3a08b`, and OTE at
+`08cbd9eb8b31bcb662268da1bf176469e63e05b7`. It preserves the existing build,
+service startup, map/report steps, and runs the Cucumber suite once through
+OTE. No separate deployment or parallel test workflow was added.
 
-Accordingly, Phase 12 runner verification is dry-run only. No Maven/Cucumber
-tests, deployment, email, LLM request, or baseline update was performed. To
-authorize a real non-production run, first provide/confirm the HTTPS test
-application URL and ensure the corresponding GitHub Environment and
-credentials are configured. Deployment-trigger integration remains blocked
-until the application owner supplies a successful deployment event or
-workflow.
+Push run
+[49730853896](https://github.com/125355Kishore/Continous_Test/actions/runs/49730853896)
+completed successfully on application revision
+`71bbe203d8d6c836644baf6b8f97f4979021a56f`. The application change was the
+workflow configuration only; no application source file changed. The actual
+application HEAD matched the expected SHA, the previous revision
+`e26be6baeae1ec20480217ff7ae9c8f59dad1da6` was available and an ancestor,
+and both application and automation worktrees were clean.
 
-### GitHub-hosted dry-run evidence
+The mapping review found 8 `DIRECT_VERIFIED`, 0 inferred, and 0 unknown
+scenario mappings; `optimal_ready` was true. Its dependency graph contained
+171 edges, was complete, and reported 0 unresolved relationships and 0
+dynamic dependencies (13 shared dependencies and 2 cross-module
+dependencies). The change report contained only the workflow configuration
+file and found no affected features or impacted scenarios. First-run policy
+and the shared-configuration fallback kept execution in FULL mode: 8 selected,
+0 excluded, and 8 passed (0 failed, errors, skipped, or not executed).
+Selection reduction was 0%; the report recorded 0 missed impacts and 8 false
+positive selections against its empty impacted-scenario list. That metric is
+not independent ground truth or production accuracy. The report bundle was
+complete, baseline advancement was not requested, and email was prepared-only
+and not sent. No deployment was triggered.
+
+The application workflow has no deployment-success event, so this is
+same-job build/test integration, not a post-deployment trigger. The existing
+workflow had no email transport; none was added. Persistent baseline
+advancement remains disabled until its explicit opt-in and write token are
+configured. The run establishes that the same-job localhost URL is usable;
+the HTTPS requirement still applies to standalone OTE jobs targeting a
+separately hosted application.
+
+### Prior standalone OTE dry-run evidence
 
 Commit `df054af6a77d3745f1df3642dc44e07bda726762` completed workflow run
 [49599611899](https://github.com/125355Kishore/optimal-test-execution/actions/runs/49599611899)
@@ -686,5 +707,6 @@ scenarios were selected and 0 excluded because fresh analysis found a shared
 dependency change, new functionality, shared configuration/package changes,
 and unsupported impact. Execution was `NOT_EXECUTED` (0 executed, 8 not
 executed); email was prepared-only and the baseline was not requested or
-advanced. This is runner and read-only analysis evidence, not test-execution
-evidence.
+advanced. This earlier run is runner and read-only analysis evidence, not
+test-execution evidence. The later application workflow run above is the
+test-execution evidence.

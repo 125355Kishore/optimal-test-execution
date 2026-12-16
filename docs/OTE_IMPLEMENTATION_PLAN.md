@@ -649,11 +649,12 @@ OTE remains in this workspace and is not integrated into application or automati
 
 ### Implemented
 
-- The active OTE workflow configures Java 17 for dry-run and execution jobs and
-  verifies Maven plus the checked-out Cucumber runner without starting tests.
-- Authorized execution requires an explicit authorization flag and a
-  non-local HTTPS `COVERAGE_APP_URL` on GitHub-hosted runners. The application
-  checkout, automation checkout, and application source remain read-only.
+- OTE is integrated into the existing application UI automation job after the
+  app and localhost services start. Application, automation, and OTE
+  revisions are pinned; OTE controls the single Cucumber/Maven execution.
+- Authorized execution requires an explicit authorization flag. Standalone
+  OTE jobs on hosted runners require HTTPS, while the integrated job may use
+  localhost because its application services share the same runner.
 - Stable GitHub report artifacts are emitted as
   `execution_manifest.json`, `execution_report.json`, and
   `test_results_summary.json`; they include pinned revisions and the workflow
@@ -669,40 +670,51 @@ OTE remains in this workspace and is not integrated into application or automati
 
 ### Validation and limitations
 
-- Focused Python tests and workflow YAML parsing pass.
-- The Java/Maven check is a runner smoke test only; no Maven test goal or real
-  automation scenario was executed.
+- The complete OTE pytest suite passed: 177 tests. The two directly affected
+  integration test modules also passed: 31 tests. Both workflow YAML files
+  parsed successfully.
 - GitHub Actions run
   [49599611899](https://github.com/125355Kishore/optimal-test-execution/actions/runs/49599611899)
-  succeeded on commit `df054af6a77d3745f1df3642dc44e07bda726762`. The hosted
-  runner verified Temurin Java 17.0.21, Maven 3.9.15, the Maven project, and
-  the Cucumber runner. Exact application/baseline/automation pins and clean
-  worktrees were validated; the stable report bundle was complete.
-- That read-only analysis found 8 verified mappings (0 inferred, 0 unknown;
-  optimal readiness true), but selected all 8 scenarios in effective FULL
-  mode because of shared dependency, new functionality, shared configuration,
-  and unsupported-impact fallbacks. Execution was `NOT_EXECUTED`; email was
-  prepared-only and the baseline was unchanged.
-- The application workflow currently performs build/local UI-test work and
-  does not expose a deployment-success event. No post-deployment trigger was
-  installed or activated.
-- The existing automation `Config.properties` localhost URL is not usable
-  from the hosted OTE runner. No confirmed HTTPS non-production target was
-  available, so real test execution remains blocked.
-- SMTP delivery and durable baseline writes were not enabled or tested.
-  SMTP-level duplicate suppression is not guaranteed; email remains opt-in.
-- No baseline was advanced and no application/automation repository or
-  workflow was modified.
+  is historical read-only runner evidence only; it did not run Maven tests.
+- Integrated application workflow run
+  [49730853896](https://github.com/125355Kishore/Continous_Test/actions/runs/49730853896)
+  succeeded on application commit `71bbe203d8d6c836644baf6b8f97f4979021a56f`.
+  OTE was pinned at `08cbd9eb8b31bcb662268da1bf176469e63e05b7` and automation
+  at `b762e9e3278758c7eadc3c2ed7c58d3578c3a08b`. Actual application HEAD
+  validation matched the expected commit; baseline
+  `e26be6baeae1ec20480217ff7ae9c8f59dad1da6` was available and an ancestor.
+  Both application and automation worktrees were clean.
+- The live mapping review found 8 `DIRECT_VERIFIED`, 0 inferred, and 0 unknown
+  mappings; OPTIMAL readiness was true. The dependency graph was complete
+  (171 edges, 0 unresolved relationships, 0 dynamic dependencies, 13 shared
+  dependencies, 2 cross-module dependencies).
+- The only changed application file was the workflow configuration. OTE found
+  no affected features or impacted scenarios; first-run policy and the shared
+  configuration fallback selected FULL. All 8 Cucumber scenarios ran and
+  passed; 0 were excluded, failed, errored, skipped, or not executed. The
+  report's 0% selection reduction, 0 missed impacts, and 8 false positives
+  compare against an empty impacted-scenario list, not independent ground
+  truth, and do not establish production accuracy.
+- The run used localhost services in the same job successfully. The
+  application workflow has no deployment-success event, so no
+  post-deployment trigger was added. The inspected application workflow/source
+  has no email transport; email remained prepared-only and was not sent.
+- Persistent baseline advancement was not requested or performed. Durable
+  baseline writes remain disabled; no deployment or production test was
+  triggered. The application source and automation repository remain
+  unchanged.
 
-### Remaining requirements before a real non-production run
+### Remaining requirements before enabling exclusions or broader rollout
 
-1. Confirm a reachable HTTPS development/staging application URL and configure
-   it as `COVERAGE_APP_URL` in the matching GitHub Environment.
-2. Confirm Java/Maven and cross-repository checkout prerequisites in an actual
-   GitHub-hosted dry-run.
-3. Perform an explicitly authorized non-production full-suite run before any
-   shadow/optimal rollout.
-4. Verify baseline-write permissions and initialize a baseline only from an
-   accepted successful execution.
-5. Add a deployment-success dispatch only after the application owner
-   identifies the real deployment workflow and provides authorization.
+1. Keep execution in FULL until multiple SHADOW runs compare OTE predictions
+   with complete regression outcomes and independently established impact
+   ground truth.
+2. Do not enable durable baseline advancement until its explicit opt-in and
+   write token are reviewed and configured; advance only after complete,
+   successful execution.
+3. Keep email disabled unless an authorized transport and its secret
+   handling are explicitly configured. The existing app workflow did not
+   contain an email sender.
+4. Add a post-deployment trigger only if the application owner identifies and
+   authorizes a real deployment-success event; the current integration is
+   same-job build and test execution, not deployment validation.
