@@ -60,6 +60,30 @@ def test_nested_cucumber_discovery_and_duplicate_names(automation_repo: Path):
     assert len({test["execution_identifier"] for test in inventory["tests"]}) == 2
     assert inventory["tests"][0]["test_id"] is None
     assert all(test["feature"] == "Authentication" for test in inventory["tests"])
+    assert inventory["feature_file_count"] == 1
+    assert inventory["unique_feature_count"] == 1
+    assert inventory["scenario_count"] == 2
+    assert len({test["stable_scenario_id"] for test in inventory["tests"]}) == 2
+
+
+def test_separate_feature_files_keep_distinct_inventory_entries(automation_repo: Path):
+    features = automation_repo / "PIMS" / "src" / "test" / "resources" / "features"
+    features.mkdir(parents=True)
+    for name in ("login", "export"):
+        (features / f"{name}.feature").write_text(
+            "Feature: Shared Behaviour\n"
+            f"  Scenario: {name} scenario\n"
+            "    Given shared setup is ready\n",
+            encoding="utf-8",
+        )
+    commit(automation_repo)
+
+    inventory = TestDiscoveryEngine(automation_repo).discover()
+
+    assert inventory["feature_file_count"] == 2
+    assert inventory["unique_feature_count"] == 1
+    assert inventory["scenario_count"] == 2
+    assert len({test["test_file"] for test in inventory["tests"]}) == 2
 
 
 def test_pytest_nested_parameterized_fixture_discovery(automation_repo: Path):

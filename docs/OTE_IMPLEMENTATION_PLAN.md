@@ -274,6 +274,17 @@ Phase 8; Phase 7 itself does not install or trigger a workflow.
 **Status: Implemented; real-repository read-only validation recorded in the
 generated mapping verification report.**
 
+- React/TypeScript change analysis now records state variables, JSX elements,
+  event handlers, and accessibility attributes in addition to declarations.
+- Cucumber inventory discovery treats each `.feature` file as a separate
+  artifact while retaining a separate unique Feature-name count. Scenario
+  identities include repository commit, feature path, heading, source line,
+  and Scenario Outline example identity where applicable.
+- Candidate mapping uses verified API/UI relationships and does not promote
+  shared page objects, hooks, runners, or keyword overlap as positive evidence.
+- Selection consumes exact changed-component or changed-behavior evidence,
+  while unknown, incomplete, shared, or ambiguous impact remains on FULL fallback.
+
 ### Implemented
 
 - Fixed multiline Gherkin heading patterns so blank lines are not consumed as

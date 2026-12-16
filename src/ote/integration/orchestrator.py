@@ -280,6 +280,19 @@ class OTEIntegrationOrchestrator:
             for item in impact_report.get("impacted_scenarios", [])
         }
         impacted_ids: list[str] = []
+        changed_paths = {
+            str(item).split("::", 1)[0].replace("\\", "/").casefold()
+            for item in impact_report.get("changed_components", [])
+        }
+        changed_behaviors = impact_report.get("changed_behaviors", [])
+        changed_behavior_lines = {
+            (
+                str(item.get("source_file", "")).replace("\\", "/").casefold(),
+                item.get("line"),
+            )
+            for item in changed_behaviors
+            if item.get("line") is not None
+        }
         impact_reasons = {
             cls._scenario_key(item.get("scenario_file", ""), item.get("scenario_name", "")):
             item.get("reason", "Impacted by verified application change analysis")
@@ -292,7 +305,39 @@ class OTEIntegrationOrchestrator:
             key = cls._scenario_key(feature_file, item.get("scenario_name", ""))
             classification = item.get("classification")
             verified = classification == "DIRECT_VERIFIED"
-            is_impacted = verified and key in impacted_keys
+            evidence_is_changed = any(
+                str(
+                    evidence_item.get("application_source", {}).get("file", "")
+                ).replace("\\", "/").casefold() in changed_paths
+                for evidence_item in item.get("evidence", [])
+            )
+            evidence_line_matches_behavior = bool(changed_behavior_lines) and any(
+                (
+                    str(
+                        evidence_item.get("application_source", {}).get("file", "")
+                    ).replace("\\", "/").casefold(),
+                    evidence_item.get("application_source", {}).get("line"),
+                )
+                in changed_behavior_lines
+                for evidence_item in item.get("evidence", [])
+            )
+            component_is_changed = any(
+                str(component_id).split("::", 1)[0].replace("\\", "/").casefold()
+                in changed_paths
+                for component_id in item.get("component_ids", [])
+                if isinstance(component_id, str)
+            )
+            is_impacted = verified and (
+                evidence_line_matches_behavior
+                or (
+                    not changed_behavior_lines
+                    and (
+                        evidence_is_changed
+                        or component_is_changed
+                        or (key in impacted_keys and bool(changed_paths))
+                    )
+                )
+            )
             if is_impacted:
                 impacted_ids.append(item["scenario_id"])
             scenario_mappings.append(

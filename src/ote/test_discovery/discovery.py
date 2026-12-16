@@ -44,6 +44,8 @@ class DiscoveredTest:
     mapping_evidence: list[MappingEvidence] = field(default_factory=list)
     source_line: int | None = None
     parameterized: bool = False
+    example_line: int | None = None
+    stable_scenario_id: str | None = None
 
     def to_dict(self) -> dict:
         value = asdict(self)
@@ -163,6 +165,13 @@ class TestDiscoveryEngine:
         self.last_tests = tests
         known = sum(test.mapping_status == "inferred" for test in tests)
         unknown = sum(test.mapping_status == "unknown" for test in tests)
+        cucumber_tests = [test for test in tests if test.framework == "cucumber-junit"]
+        feature_files = sorted({
+            test.test_file for test in cucumber_tests
+        })
+        feature_names = sorted({
+            test.feature for test in cucumber_tests if test.feature
+        })
         return {
             "schema_version": "1.0",
             "repository": str(self.repository),
@@ -171,6 +180,14 @@ class TestDiscoveryEngine:
             "frameworks": sorted(frameworks),
             "discovery_timestamp": timestamp,
             "test_count": len(tests),
+            "feature_file_count": len(feature_files),
+            "feature_files": feature_files,
+            "unique_feature_count": len(feature_names),
+            "feature_names": feature_names,
+            "scenario_count": len(cucumber_tests),
+            "scenario_outline_example_count": sum(
+                test.parameterized for test in cucumber_tests
+            ),
             "known_feature_mapping_count": known,
             "unknown_feature_mapping_count": unknown,
             "tests": [test.to_dict() for test in tests],
@@ -338,6 +355,7 @@ class TestDiscoveryEngine:
                                 java_by_step=java_by_step,
                                 page_objects=page_objects,
                                 parameterized=True,
+                                example_line=row_line,
                             )
                         )
                 else:
@@ -355,6 +373,7 @@ class TestDiscoveryEngine:
                             java_by_step=java_by_step,
                             page_objects=page_objects,
                             parameterized=True,
+                            example_line=None,
                         )
                     )
         return tests
@@ -374,6 +393,7 @@ class TestDiscoveryEngine:
         java_by_step: list[tuple[str, int, list[str]]],
         page_objects: set[str],
         parameterized: bool = False,
+        example_line: int | None = None,
     ) -> DiscoveredTest:
         from collections import Counter
 
@@ -469,29 +489,25 @@ class TestDiscoveryEngine:
                         for match in re.finditer(r"\b([A-Z][A-Za-z0-9]*Page)\b", annotation):
                             referenced_pages.add(match.group(1))
 
-        for java_file in self._iter_files({".java"}):
-            java_content = self._read_text(java_file)
-            for page in page_objects:
-                if re.search(rf"\b{re.escape(page)}\b", java_content):
-                    if any(
-                        step_words and re.search(
-                            rf"\b{re.escape(page.replace('Page', '').lower())}\b",
-                            " ".join(steps).lower(),
-                        )
-                        for step_words in [set(re.findall(r"[A-Za-z]+", " ".join(steps).lower()))]
-                    ):
-                        referenced_pages.add(page)
-
         apis: set[str] = set()
         for api in self._extract_apis("\n".join([*steps, content])):
             apis.add(api)
 
-        execution_identifier = (
-            f"{feature_file}::{scenario_name}"
-            if not parameterized
-            else f"{feature_file}::{scenario_name}"
-        )
+        execution_identifier = f"{feature_file}::{scenario_name}"
         execution_identifier = f"{execution_identifier} (line {scenario_line})"
+
+        stable_material = "|".join(
+            (
+                commit,
+                feature_file,
+                scenario_name,
+                str(scenario_line),
+                str(example_line) if example_line is not None else "",
+            )
+        )
+        stable_scenario_id = hashlib.sha256(
+            stable_material.encode("utf-8")
+        ).hexdigest()
 
         return DiscoveredTest(
             test_id=None,
@@ -512,6 +528,8 @@ class TestDiscoveryEngine:
             mapping_evidence=evidence,
             source_line=scenario_line,
             parameterized=parameterized,
+            example_line=example_line,
+            stable_scenario_id=stable_scenario_id,
         )
 
     def _discover_pytest(self, commit: str, timestamp: str) -> list[DiscoveredTest]:

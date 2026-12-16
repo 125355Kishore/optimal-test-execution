@@ -607,6 +607,24 @@ class VerifiedMappingEngine:
                         ),
                     }
                 ]
+            attribute_selector = re.fullmatch(
+                r"\[([A-Za-z-]+)\s*=\s*['\"]([^'\"]+)['\"]\]",
+                value.strip(),
+            )
+            if attribute_selector:
+                attribute = attribute_selector.group(1).lower()
+                return [
+                    {
+                        **locator,
+                        "evidence_type": "DOM_ATTRIBUTE_LOCATOR",
+                        "attribute": attribute,
+                        "target": attribute_selector.group(2),
+                        "explanation": (
+                            f"Selenium CSS attribute locator exactly matches "
+                            f"application {attribute}={attribute_selector.group(2)!r}."
+                        ),
+                    }
+                ]
         targets = []
         for pattern, match_kind in (
             (
@@ -656,6 +674,22 @@ class VerifiedMappingEngine:
                     {
                         "kind": "id",
                         "identifier": match.group(1),
+                        "source_file": rel,
+                        "line": content.count("\n", 0, match.start()) + 1,
+                        "tag": self._nearest_jsx_tag(content, match.start()),
+                    }
+                )
+            for match in re.finditer(
+                r"\b(data-testid|aria-[A-Za-z-]+|role|name)\s*=\s*(?:['\"]([^'\"]+)['\"]|\{['\"]([^'\"]+)['\"]\})",
+                content,
+                re.IGNORECASE,
+            ):
+                kind = match.group(1).lower()
+                identifier = match.group(2) or match.group(3) or ""
+                elements.append(
+                    {
+                        "kind": kind,
+                        "identifier": identifier,
                         "source_file": rel,
                         "line": content.count("\n", 0, match.start()) + 1,
                         "tag": self._nearest_jsx_tag(content, match.start()),
@@ -964,6 +998,11 @@ class VerifiedMappingEngine:
             return (
                 app_element["kind"] == "id"
                 and app_element.get("identifier") == locator["target"]
+            )
+        if locator["evidence_type"] == "DOM_ATTRIBUTE_LOCATOR":
+            return (
+                app_element["kind"] == locator.get("attribute")
+                and app_element.get("identifier") == locator.get("target")
             )
         if app_element["kind"] != "text":
             return False

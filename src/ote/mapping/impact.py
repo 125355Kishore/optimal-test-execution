@@ -161,6 +161,17 @@ class ImpactMappingEngine:
         unique_impacted = {
             mapping["scenario_id"]: mapping for mapping in impacted
         }
+        changed_behaviors: list[dict] = []
+        for changed_file in change_report.get("changed_files", []):
+            for symbol in changed_file.get("changed_symbols", []):
+                changed_behaviors.append({
+                    "source_file": changed_file["path"],
+                    "symbol": symbol["name"],
+                    "symbol_type": symbol.get("type", "unknown"),
+                    "change_type": symbol.get("change_type", "modified"),
+                    "line": symbol.get("line"),
+                    "signature": symbol.get("signature"),
+                })
         return {
             "schema_version": "1.0",
             "baseline_commit": change_report.get("baseline_commit"),
@@ -169,6 +180,8 @@ class ImpactMappingEngine:
             or mappings["application_commit"],
             "automation_commit": mappings["automation_commit"],
             "changed_components": sorted(set(changed_components)),
+            "changed_symbols": changed_behaviors,
+            "changed_behaviors": changed_behaviors,
             "affected_features": sorted(affected_features),
             "impacted_scenarios": [
                 {
@@ -218,48 +231,6 @@ class ImpactMappingEngine:
                         "target": f"{component['file']}::{component['name']}",
                         "detail": f"Scenario/API evidence {api} matches application route.",
                     })
-
-        for method in trace["page_object_methods"]:
-            method_name = method["name"].lower()
-            for component in app_components:
-                haystack = " ".join([
-                    component["name"].lower(),
-                    component["file"].lower(),
-                    " ".join(component["evidence"]).lower(),
-                ])
-                overlap = []
-                for token in re.findall(r"[a-z][a-z0-9]+", method_name):
-                    if len(token) >= 4 and token in haystack:
-                        overlap.append(token)
-                if overlap:
-                    affected_features.add(component["feature"] or "test-coverage-analysis")
-                    evidence.append({
-                        "type": "PAGE_METHOD",
-                        "source": f"{method['source_file']}:{method['line']}",
-                        "target": f"{component['file']}::{component['name']}",
-                        "detail": f"Page method {method['name']} shares evidence tokens {sorted(set(overlap))}.",
-                    })
-
-        for feature, components in components_by_feature.items():
-            feature_tokens = set(re.findall(r"[a-z][a-z0-9]+", feature.replace("-", " ")))
-            scenario_tokens = set(re.findall(r"[a-z][a-z0-9]+", scenario_text))
-            if len(feature_tokens.intersection(scenario_tokens)) >= 2:
-                affected_features.add(feature)
-                evidence.append({
-                    "type": "FEATURE_TEXT",
-                    "source": trace["feature_file"],
-                    "target": feature,
-                    "detail": "Scenario steps and feature heading share explicit feature terminology.",
-                })
-
-        if not evidence and trace["page_objects"]:
-            page_name = trace["page_objects"][0]
-            evidence.append({
-                "type": "PAGE_OBJECT",
-                "source": trace["feature_file"],
-                "target": page_name,
-                "detail": "Scenario references a shared page object, but its individual application component is unresolved.",
-            })
 
         if direct:
             mapping_type = "DIRECT"

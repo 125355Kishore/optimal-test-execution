@@ -220,6 +220,80 @@ class SourceCodeAnalyzer:
                 ImportReference(match.group(0).strip(), match.group(1), content.count("\n", 0, match.start()) + 1)
             )
 
+        # Capture React/JavaScript behavior that is not represented by a
+        # declaration signature (tabs, handlers, accessible attributes, and
+        # state transitions).
+        for match in re.finditer(
+            r"\buseState(?:<[^;]+>)?\s*\(\s*([^)\n]+)\)",
+            content,
+        ):
+            line = content.count("\n", 0, match.start()) + 1
+            preceding = content[max(0, match.start() - 180):match.start()]
+            state_match = re.search(
+                r"\[\s*([A-Za-z_$][\w$]*)\s*,",
+                preceding,
+            )
+            if state_match:
+                name = state_match.group(1)
+                result.symbols.append(
+                    Symbol(
+                        name,
+                        "state",
+                        "unknown",
+                        line,
+                        f"useState({match.group(1).strip()})",
+                    )
+                )
+
+        for match in re.finditer(
+            r"\bon([A-Z][A-Za-z0-9]*)\s*=\s*\{([^}]+)\}",
+            content,
+        ):
+            line = content.count("\n", 0, match.start()) + 1
+            result.symbols.append(
+                Symbol(
+                    f"on{match.group(1)}:{match.group(2).strip()}",
+                    "event-handler",
+                    "unknown",
+                    line,
+                    match.group(0).strip(),
+                )
+            )
+
+        for match in re.finditer(
+            r"\b(data-testid|aria-[A-Za-z-]+|role)\s*=\s*(?:['\"]([^'\"]+)['\"]|\{['\"]([^'\"]+)['\"]\})",
+            content,
+            re.IGNORECASE,
+        ):
+            attribute = match.group(1)
+            value = match.group(2) or match.group(3) or ""
+            line = content.count("\n", 0, match.start()) + 1
+            result.symbols.append(
+                Symbol(
+                    f"{attribute}:{value}",
+                    "accessibility",
+                    "unknown",
+                    line,
+                    match.group(0).strip(),
+                )
+            )
+
+        for match in re.finditer(
+            r"</?([A-Z][A-Za-z0-9]*|[a-z][A-Za-z0-9-]*)\b",
+            content,
+        ):
+            line = content.count("\n", 0, match.start()) + 1
+            name = match.group(1)
+            result.symbols.append(
+                Symbol(
+                    name,
+                    "jsx-element",
+                    "unknown",
+                    line,
+                    f"<{name}>",
+                )
+            )
+
         class_pattern = re.compile(r"\b(?:export\s+(?:default\s+)?)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)")
         for match in class_pattern.finditer(content):
             result.symbols.append(

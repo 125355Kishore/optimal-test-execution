@@ -213,3 +213,30 @@ def test_report_is_json_serializable(repo: Path):
     head = commit(repo, "change")
     report = analyze(repo, base, head)
     json.dumps(report)
+
+
+def test_react_accessibility_and_state_changes_are_symbols(repo: Path):
+    write(
+        repo,
+        "src/ResultsDisplay.tsx",
+        "export function ResultsDisplay() {\n"
+        "  const [activeTab, setActiveTab] = useState('heatmap');\n"
+        "  return <button role=\"tab\" aria-label=\"Coverage Heatmap\">Heatmap</button>;\n"
+        "}\n",
+    )
+    base = commit(repo, "base")
+    write(
+        repo,
+        "src/ResultsDisplay.tsx",
+        "export function ResultsDisplay() {\n"
+        "  const [activeTab, setActiveTab] = useState('impacted');\n"
+        "  return <button role=\"tab\" aria-label=\"Impacted Tests\">Impacted Tests</button>;\n"
+        "}\n",
+    )
+    head = commit(repo, "accessibility change")
+
+    report = analyze(repo, base, head)
+    symbols = report["changed_files"][0]["changed_symbols"]
+    names = {symbol["name"] for symbol in symbols}
+    assert "activeTab" in names
+    assert any(name.startswith("aria-label:") for name in names)
