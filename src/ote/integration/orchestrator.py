@@ -125,6 +125,11 @@ class OTEIntegrationOrchestrator:
             ).analyze(change_report, no_llm=False)
             store.persist_semantic_analysis(semantic_report)
 
+        selection_mode = (
+            "OPTIMAL"
+            if self.request.requested_mode.upper() == "SHADOW"
+            else self.request.requested_mode
+        )
         manifest = TestSelectionEngine(
             self.request.application_repository,
             self.request.automation_repository,
@@ -133,7 +138,7 @@ class OTEIntegrationOrchestrator:
             inventory,
             selection_mapping,
             semantic_report,
-            requested_mode=self.request.requested_mode,
+            requested_mode=selection_mode,
             safety_fallback_reasons=(
                 (
                     "Baseline is not an ancestor of the pinned application revision "
@@ -143,6 +148,8 @@ class OTEIntegrationOrchestrator:
                 else ()
             ),
         )
+        if self.request.requested_mode.upper() == "SHADOW":
+            manifest["requested_mode"] = "SHADOW"
         manifest["application_repository_identity"] = app_identity
         manifest["automation_repository_identity"] = automation_identity
         manifest["mapping_review_id"] = mapping_review["review_id"]
@@ -184,11 +191,17 @@ class OTEIntegrationOrchestrator:
             execution_plan,
             execution.adapter.project_directory.name,
         )
+        if self.request.requested_mode.upper() == "SHADOW":
+            execution_plan = execution.plan(
+                paths["execution_manifest"],
+                shadow=True,
+            )
         if self.request.execute:
             execution_report = execution.execute(
                 paths["execution_manifest"],
                 timeout_seconds=self.request.timeout_seconds,
                 report_dir=report_directory / f"automation-{integration_id}",
+                shadow=self.request.requested_mode.upper() == "SHADOW",
             )
             execution_report["dry_run"] = False
         else:
@@ -506,7 +519,9 @@ class OTEIntegrationOrchestrator:
             "selected_scenarios": len(manifest["selected_scenarios"]),
             "excluded_scenarios": len(manifest["excluded_scenarios"]),
             "requested_mode": manifest["requested_mode"],
-            "effective_mode": manifest["effective_mode"],
+            "effective_mode": execution_report.get(
+                "effective_mode", manifest["effective_mode"]
+            ),
             "selection_reasons": manifest["selection_reasons"],
             "fallback_reasons": manifest["fallback_reasons"],
             "execution_status": execution_report["execution_status"],

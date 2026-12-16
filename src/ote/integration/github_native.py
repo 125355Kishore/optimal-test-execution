@@ -39,7 +39,7 @@ def validate_deployment_payload(payload: dict) -> dict:
     if environment not in {"development", "staging", "production"}:
         raise OTEError("Deployment payload contains an unsupported environment.")
     mode = str(payload["requested_execution_mode"]).upper()
-    if mode not in {"OPTIMAL", "EXTENDED", "FULL"}:
+    if mode not in {"OPTIMAL", "EXTENDED", "FULL", "SHADOW"}:
         raise OTEError("Deployment payload contains an unsupported execution mode.")
     if payload.get("baseline_commit") and not FULL_SHA_PATTERN.fullmatch(
         str(payload["baseline_commit"])
@@ -111,6 +111,8 @@ def build_email_payload(report: dict) -> dict:
         "not_executed": summary.get("not_executed", 0),
         "execution_duration_ms": summary.get("execution_duration_ms"),
         "execution_status": summary.get("execution_status"),
+        "selection_reasons": summary.get("selection_reasons", {}),
+        "fallback_reasons": summary.get("fallback_reasons", []),
     }
 
 

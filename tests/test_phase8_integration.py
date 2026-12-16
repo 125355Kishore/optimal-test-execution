@@ -546,7 +546,7 @@ def _pipeline_fakes(monkeypatch: pytest.MonkeyPatch):
                 project_directory=SimpleNamespace(name="PIMS")
             )
 
-        def plan(self, manifest_path):
+        def plan(self, manifest_path, shadow=False):
             manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
             return {
                 "execution_id": "execution-dry-run",
@@ -555,7 +555,9 @@ def _pipeline_fakes(monkeypatch: pytest.MonkeyPatch):
                 "automation_commit": AUTO_SHA,
                 "baseline_commit": BASE_SHA,
                 "requested_mode": manifest["requested_mode"],
-                "effective_mode": manifest["effective_mode"],
+                "effective_mode": (
+                    "SHADOW" if shadow else manifest["effective_mode"]
+                ),
                 "execution_status": "NOT_EXECUTED",
                 "selected_scenario_ids": manifest["selected_scenarios"],
                 "executed_scenario_ids": [],
@@ -632,3 +634,25 @@ def test_pipeline_creates_fresh_dry_run_manifest_without_baseline_change(
         "staging", APP_URL
     ) is None
     assert Path(report["reports"]["integration_report"]).is_file()
+
+
+def test_integration_shadow_keeps_prediction_and_plans_full_execution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _pipeline_fakes(monkeypatch)
+    request = integration_request(
+        tmp_path,
+        requested_mode="SHADOW",
+        report_directory=tmp_path / "shadow-reports",
+        database=tmp_path / "shadow.sqlite3",
+    )
+    report = OTEIntegrationOrchestrator(request).run()
+    manifest = json.loads(
+        Path(report["reports"]["execution_manifest"]).read_text(encoding="utf-8")
+    )
+
+    assert manifest["requested_mode"] == "SHADOW"
+    assert manifest["effective_mode"] == "OPTIMAL"
+    assert len(manifest["selected_scenarios"]) == 1
+    assert report["summary"]["requested_mode"] == "SHADOW"
+    assert report["summary"]["effective_mode"] == "SHADOW"

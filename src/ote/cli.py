@@ -244,7 +244,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     integrate.add_argument(
         "--mode",
-        choices=["OPTIMAL", "EXTENDED", "FULL"],
+        choices=["OPTIMAL", "EXTENDED", "FULL", "SHADOW"],
         default="OPTIMAL",
     )
     pipeline_execution = integrate.add_mutually_exclusive_group()

@@ -644,6 +644,11 @@ advance after complete successful execution. A non-descendant/rollback
 revision forces FULL selection and cannot advance the baseline. Runs are
 serialized per deployment environment to reduce baseline races.
 
+The integration CLI accepts `SHADOW`: it generates an OPTIMAL impact
+prediction, retains that selection in the manifest, and executes the full
+scenario inventory for comparison. Requested mode and actual execution mode
+are reported separately.
+
 ### Real environment findings and blockers
 
 The inspected application workflow runs on pushes, pull requests, or manual

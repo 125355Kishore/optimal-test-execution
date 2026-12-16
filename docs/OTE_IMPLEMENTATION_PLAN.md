@@ -663,6 +663,9 @@ OTE remains in this workspace and is not integrated into application or automati
 - Baseline ancestry is validated. Rollback/divergent history forces FULL
   selection and blocks baseline advancement. Workflow concurrency is scoped
   to the deployment environment.
+- Integration mode `SHADOW` preserves the OPTIMAL prediction while the
+  execution orchestrator plans or runs the full suite; the report distinguishes
+  predicted selected scenarios from the full observed execution.
 
 ### Validation and limitations
 

@@ -70,6 +70,22 @@ def test_direct_execution_validation_requires_real_test_url(
         validate_request(request)
     monkeypatch.setenv("COVERAGE_APP_URL", "https://staging.example.test/")
     validate_request(request)
+    monkeypatch.setenv("COVERAGE_APP_URL", "http://localhost:3000/")
+    validate_request(request)
+
+
+def test_integration_request_accepts_shadow_mode(tmp_path: Path):
+    request = IntegrationRequest(
+        application_repository=tmp_path,
+        application_repository_url=APP_URL,
+        application_commit=APP_SHA,
+        automation_repository=tmp_path,
+        automation_repository_url=AUTO_URL,
+        automation_commit=AUTO_SHA,
+        deployment_environment="development",
+        requested_mode="SHADOW",
+    )
+    validate_request(request)
 
 
 def test_workflow_execution_rejects_runner_localhost_target():
@@ -88,9 +104,20 @@ def test_report_bundle_writes_stable_files_and_preserves_execution_results(
         "requested_mode": "OPTIMAL",
         "effective_mode": "FULL",
         "total_scenarios": 8,
+        "selected_scenarios": ["scenario-1", "scenario-2"],
+        "excluded_scenarios": [
+            "scenario-3",
+            "scenario-4",
+            "scenario-5",
+            "scenario-6",
+            "scenario-7",
+            "scenario-8",
+        ],
+        "fallback_reasons": ["shared configuration"],
     }
     execution = {
         "execution_status": "NOT_EXECUTED",
+        "effective_mode": "SHADOW",
         "total_scenarios": 8,
         "selected_scenarios": 8,
         "executed_scenarios": 0,
@@ -99,6 +126,8 @@ def test_report_bundle_writes_stable_files_and_preserves_execution_results(
         "errors": 0,
         "skipped": 0,
         "not_executed": 8,
+        "not_selected": 6,
+        "duration_ms": 125,
     }
     manifest_path = directory / "manifest-source.json"
     execution_path = directory / "execution-source.json"
@@ -128,6 +157,13 @@ def test_report_bundle_writes_stable_files_and_preserves_execution_results(
     )
 
     assert summary["report_status"] == "COMPLETE"
+    assert summary["effective_mode"] == "SHADOW"
+    assert summary["selected_scenarios"] == 2
+    assert summary["execution_selected_scenarios"] == 8
+    assert summary["excluded_scenarios"] == 6
+    assert summary["not_selected"] == 6
+    assert summary["execution_duration_ms"] == 125
+    assert summary["fallback_reasons"] == ["shared configuration"]
     assert summary["execution_status"] == "NOT_EXECUTED"
     assert summary["executed_scenarios"] == 0
     assert summary["github_actions_run_url"].endswith("/123")

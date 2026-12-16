@@ -30,7 +30,7 @@ on:
       requested_execution_mode:
         required: true
         type: choice
-        options: [OPTIMAL, EXTENDED, FULL]
+        options: [OPTIMAL, EXTENDED, FULL, SHADOW]
         default: OPTIMAL
       dry_run:
         required: true

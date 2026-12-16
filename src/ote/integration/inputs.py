@@ -11,7 +11,7 @@ from ote.errors import OTEError
 from ote.repositories.revision import FULL_SHA_PATTERN, canonical_repository_identity
 
 
-VALID_MODES = {"OPTIMAL", "EXTENDED", "FULL"}
+VALID_MODES = {"OPTIMAL", "EXTENDED", "FULL", "SHADOW"}
 VALID_ENVIRONMENTS = {"development", "staging", "production"}
 REPOSITORY_PART_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+$")
 
@@ -136,7 +136,9 @@ def validate_request(request: IntegrationRequest) -> tuple[str, str]:
             raise OTEError("Deployment URL must be an HTTPS URL without credentials.")
     mode = request.requested_mode.upper()
     if mode not in VALID_MODES:
-        raise OTEError("Requested execution mode must be OPTIMAL, EXTENDED, or FULL.")
+        raise OTEError(
+            "Requested execution mode must be OPTIMAL, EXTENDED, FULL, or SHADOW."
+        )
     environment = request.deployment_environment.casefold()
     if environment not in VALID_ENVIRONMENTS:
         raise OTEError(
