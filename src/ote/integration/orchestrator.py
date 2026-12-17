@@ -107,6 +107,11 @@ class OTEIntegrationOrchestrator:
             != self.request.automation_commit.lower()
         ):
             raise OTEError("Verified mapping report does not match pinned revisions.")
+        impact_report = self._reconcile_verified_impacts(
+            change_report,
+            mapping_review,
+            impact_report,
+        )
         store.persist_mapping_review_report(mapping_review)
 
         selection_mapping = self._selection_mapping(
@@ -142,7 +147,7 @@ class OTEIntegrationOrchestrator:
             safety_fallback_reasons=(
                 (
                     "Baseline is not an ancestor of the pinned application revision "
-                    "(rollback or divergent history); full regression is required"
+                    "(rollback or divergent history); full regression is required",
                 )
                 if application_revision.get("baseline_is_ancestor") is False
                 else ()
@@ -268,6 +273,98 @@ class OTEIntegrationOrchestrator:
         }
         self._write_json_new(paths["integration_report"], report)
         return report
+
+    @classmethod
+    def _reconcile_verified_impacts(
+        cls,
+        change_report: dict,
+        mapping_review: dict,
+        impact_report: dict,
+    ) -> dict:
+        changed_paths = {
+            str(item.get("path", "")).replace("\\", "/").casefold()
+            for item in change_report.get("changed_files", [])
+        }
+        changed_lines = {
+            (
+                str(item.get("path", "")).replace("\\", "/").casefold(),
+                symbol.get("line"),
+            )
+            for item in change_report.get("changed_files", [])
+            for symbol in item.get("changed_symbols", [])
+            if symbol.get("line") is not None
+        }
+        directly_impacted: list[dict] = []
+        direct_keys: set[tuple[str, str]] = set()
+        direct_names: set[str] = set()
+
+        for mapping in mapping_review.get("proposed_mappings", []):
+            if mapping.get("classification") != "DIRECT_VERIFIED":
+                continue
+            matched_evidence = []
+            for evidence in mapping.get("evidence", []):
+                application_source = evidence.get("application_source") or {}
+                source_file = str(application_source.get("file", "")).replace("\\", "/").casefold()
+                source_line = application_source.get("line")
+                component_id = str(
+                    evidence.get("application_component_id", "")
+                ).replace("\\", "/").casefold()
+                component_file = component_id.split("::", 1)[0]
+                if (
+                    source_file in changed_paths
+                    or component_file in changed_paths
+                    or (
+                        source_file,
+                        source_line,
+                    ) in changed_lines
+                ):
+                    matched_evidence.append(evidence)
+            if not matched_evidence:
+                continue
+            source_location = mapping.get("scenario_source_location") or {}
+            feature_file = source_location.get("feature_file", "")
+            key = cls._scenario_key(feature_file, mapping.get("scenario_name", ""))
+            direct_keys.add(key)
+            direct_names.add(str(mapping.get("scenario_name", "")).strip().casefold())
+            directly_impacted.append(
+                {
+                    "scenario_id": mapping["scenario_id"],
+                    "scenario_name": mapping["scenario_name"],
+                    "scenario_file": feature_file,
+                    "mapping_type": "DIRECT",
+                    "reason": (
+                        "Verified scenario mapping evidence targets application source "
+                        "changed in this revision."
+                    ),
+                    "evidence": matched_evidence,
+                }
+            )
+
+        existing = {
+            cls._scenario_key(item.get("scenario_file", ""), item.get("scenario_name", "")): item
+            for item in impact_report.get("impacted_scenarios", [])
+        }
+        existing.update({
+            cls._scenario_key(item["scenario_file"], item["scenario_name"]): item
+            for item in directly_impacted
+        })
+        impact_report["impacted_scenarios"] = list(existing.values())
+
+        impact_report["unresolved_impacts"] = [
+            item
+            for item in impact_report.get("unresolved_impacts", [])
+            if (
+                cls._scenario_key(
+                    item.get("scenario_file", ""),
+                    item.get("scenario_name", ""),
+                ) not in direct_keys
+                and str(item.get("scenario_name", "")).strip().casefold()
+                not in direct_names
+            )
+        ]
+        impact_report["unknown_mappings"] = impact_report["unresolved_impacts"]
+        impact_report["analysis_status"] = "completed"
+        return impact_report
 
     @classmethod
     def _selection_mapping(

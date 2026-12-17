@@ -166,6 +166,24 @@ def test_unknown_mapping_falls_back_to_full():
     assert "UNKNOWN mappings" in " ".join(report["fallback_reasons"])
 
 
+def test_string_blocking_reasons_are_not_split_into_characters():
+    inv = inventory()
+    report = selector().select(
+        change_report(changed_files=[{"path": "src/app.ts", "change_type": "modified"}]),
+        inv,
+        mapping_report(
+            mappings=[direct_mapping()],
+            unresolved_dependencies=[],
+        )
+        | {"optimal_readiness": {
+            "optimal_ready": False,
+            "blocking_reasons": "No exact scenario mapping",
+        }},
+    )
+    assert report["effective_mode"] == "FULL"
+    assert "No exact scenario mapping" in " ".join(report["fallback_reasons"])
+
+
 def test_missing_baseline_full():
     inv = inventory()
     report = selector().select(

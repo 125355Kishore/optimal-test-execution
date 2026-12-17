@@ -84,6 +84,8 @@ class TestSelectionEngine:
         }
         all_ids = list(scenarios)
         fallback_reasons: list[str] = []
+        if isinstance(safety_fallback_reasons, str):
+            safety_fallback_reasons = (safety_fallback_reasons,)
         fallback_reasons.extend(
             reason
             for reason in safety_fallback_reasons
@@ -234,9 +236,16 @@ class TestSelectionEngine:
             })
         mapping_readiness = mapping_report.get("optimal_readiness")
         if mapping_readiness and not mapping_readiness.get("optimal_ready", False):
+            blocking_reasons = mapping_readiness.get("blocking_reasons", [])
+            if isinstance(blocking_reasons, str):
+                blocking_reasons = [blocking_reasons]
             fallback_reasons.append(
                 "OPTIMAL readiness is blocked: "
-                + "; ".join(mapping_readiness.get("blocking_reasons", []))
+                + "; ".join(
+                    reason
+                    for reason in blocking_reasons
+                    if isinstance(reason, str) and reason.strip()
+                )
             )
 
         if semantic_report:

@@ -240,3 +240,62 @@ def test_react_accessibility_and_state_changes_are_symbols(repo: Path):
     names = {symbol["name"] for symbol in symbols}
     assert "activeTab" in names
     assert any(name.startswith("aria-label:") for name in names)
+
+
+def test_removed_dynamic_aria_attribute_is_detected(repo: Path):
+    write(
+        repo,
+        "src/ResultsDisplay.tsx",
+        "export function ResultsDisplay() {\n"
+        "  return <button aria-pressed={activeTab === 'heatmap'}>Heatmap</button>;\n"
+        "}\n",
+    )
+    base = commit(repo, "base")
+    write(
+        repo,
+        "src/ResultsDisplay.tsx",
+        "export function ResultsDisplay() {\n"
+        "  return <button>Heatmap</button>;\n"
+        "}\n",
+    )
+    head = commit(repo, "remove aria attribute")
+
+    symbols = analyze(repo, base, head)["changed_files"][0]["changed_symbols"]
+    assert any(
+        symbol["name"].endswith("aria-pressed:{activeTab === 'heatmap'}")
+        and symbol["change_type"] == "deleted"
+        for symbol in symbols
+    )
+
+
+def test_modified_nested_react_export_function_is_detected(repo: Path):
+    write(
+        repo,
+        "src/ResultsDisplay.tsx",
+        "export function ResultsDisplay() {\n"
+        "  const exportResults = () => {\n"
+        "    const report = new Blob(['old']);\n"
+        "  };\n"
+        "  return <div />;\n"
+        "}\n",
+    )
+    base = commit(repo, "base")
+    write(
+        repo,
+        "src/ResultsDisplay.tsx",
+        "export function ResultsDisplay() {\n"
+        "  const exportResults = () => {\n"
+        "    const dataUri = 'data:application/json';\n"
+        "  };\n"
+        "  return <div />;\n"
+        "}\n",
+    )
+    head = commit(repo, "modify nested export")
+
+    symbols = analyze(repo, base, head)["changed_files"][0]["changed_symbols"]
+    assert any(
+        symbol["name"] == "exportResults"
+        and symbol["type"] == "function"
+        and symbol["change_type"] == "modified"
+        for symbol in symbols
+    )

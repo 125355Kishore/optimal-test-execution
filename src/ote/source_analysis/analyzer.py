@@ -128,7 +128,28 @@ class SourceCodeAnalyzer:
             after_content = ""
         before = self.extract_symbols(changed.path, before_content)
         after = self.extract_symbols(changed.path, after_content)
-        return self._compare(before, after)
+        result = self._compare(before, after)
+        if (
+            changed.change_type == "modified"
+            and not result.symbols
+            and before_content != after_content
+            and result.status == "completed"
+        ):
+            component = Path(changed.path).stem
+            result.symbols.append(
+                Symbol(
+                    f"{component}:source-content-change",
+                    "source-change",
+                    "modified",
+                    1,
+                    "Modified source content could not be normalized to an exact symbol.",
+                )
+            )
+            result.warnings.append(
+                "Source comparison found content changes outside exact symbol extraction; "
+                "impact remains conservative."
+            )
+        return result
 
     def extract_symbols(self, path: str, content: str) -> SourceAnalysisResult:
         if not content:
@@ -246,17 +267,21 @@ class SourceCodeAnalyzer:
                 )
 
         for match in re.finditer(
-            r"\bon([A-Z][A-Za-z0-9]*)\s*=\s*\{([^}]+)\}",
+            r"\bon([A-Z][A-Za-z0-9]*)\s*=\s*(\{[^}]*\}|['\"][^'\"]*['\"])",
             content,
+            re.DOTALL,
         ):
             line = content.count("\n", 0, match.start()) + 1
+            expression = re.sub(r"\s+", " ", match.group(2).strip())
+            component = self._owning_react_component(content, match.start())
+            name = f"{component}.{match.group(1)}" if component else f"on{match.group(1)}"
             result.symbols.append(
                 Symbol(
-                    f"on{match.group(1)}:{match.group(2).strip()}",
+                    name,
                     "event-handler",
                     "unknown",
                     line,
-                    match.group(0).strip(),
+                    f"{match.group(0).strip()}::{expression}",
                 )
             )
 
@@ -277,6 +302,43 @@ class SourceCodeAnalyzer:
                     match.group(0).strip(),
                 )
             )
+
+        # Capture JSX attributes with dynamic expressions and attributes
+        # that are absent in one revision. Static-only regexes miss both cases.
+        for tag_match in re.finditer(
+            r"<([A-Za-z][A-Za-z0-9.-]*)([^<>]*?)>",
+            content,
+            re.DOTALL,
+        ):
+            tag = tag_match.group(1)
+            attributes = tag_match.group(2)
+            for attribute_match in re.finditer(
+                r"(?:^|\s)([A-Za-z_:][A-Za-z0-9_.:-]*)"
+                r"\s*=\s*(\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}|\"[^\"]*\"|'[^']*')",
+                attributes,
+                re.DOTALL,
+            ):
+                attribute = attribute_match.group(1)
+                expression = re.sub(r"\s+", " ", attribute_match.group(2).strip())
+                absolute_offset = tag_match.start() + tag_match.group(0).find(
+                    attribute_match.group(0)
+                )
+                line = content.count("\n", 0, absolute_offset) + 1
+                component = self._owning_react_component(content, tag_match.start())
+                name = (
+                    f"{component}.{tag}.{attribute}:{expression}"
+                    if component
+                    else f"{tag}.{attribute}:{expression}"
+                )
+                result.symbols.append(
+                    Symbol(
+                        name,
+                        "jsx-attribute",
+                        "unknown",
+                        line,
+                        f"<{tag} {attribute}={expression}>",
+                    )
+                )
 
         for match in re.finditer(
             r"</?([A-Z][A-Za-z0-9]*|[a-z][A-Za-z0-9-]*)\b",
@@ -306,6 +368,12 @@ class SourceCodeAnalyzer:
         arrow_pattern = re.compile(
             r"(?m)^[\t ]*(?:export\s+(?:default\s+)?)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::\s*[^{=]+)?=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>",
         )
+        nested_arrow_pattern = re.compile(
+            r"(?m)^[\t ]*(?:export\s+(?:default\s+)?)?"
+            r"(?:const|let|var)\s+([A-Za-z_$][\w$]*)"
+            r"\s*(?::\s*[^{=]+)?=\s*(?:async\s*)?"
+            r"(?:\([^;{}]*\)|[A-Za-z_$][\w$]*)\s*=>",
+        )
         component_pattern = re.compile(
             r"(?m)^[\t ]*(?:export\s+(?:default\s+)?)?(?:const|function)\s+([A-Z][A-Za-z0-9_$]*)",
         )
@@ -313,7 +381,7 @@ class SourceCodeAnalyzer:
         seen: set[tuple[str, str]] = set()
         for pattern, symbol_type in (
             (function_pattern, "function"),
-            (arrow_pattern, "function"),
+            (nested_arrow_pattern, "function"),
             (component_pattern, "component"),
         ):
             for match in pattern.finditer(content):
@@ -323,8 +391,11 @@ class SourceCodeAnalyzer:
                     continue
                 seen.add(key)
                 line = content.count("\n", 0, match.start()) + 1
+                signature = match.group(0).strip()
+                if pattern is nested_arrow_pattern:
+                    signature = self._typescript_arrow_signature(content, match)
                 result.symbols.append(
-                    Symbol(name, symbol_type, "unknown", line, match.group(0).strip())
+                    Symbol(name, symbol_type, "unknown", line, signature)
                 )
 
         class_header_pattern = re.compile(
@@ -389,6 +460,42 @@ class SourceCodeAnalyzer:
                 )
             )
         return result
+
+    @staticmethod
+    def _owning_react_component(content: str, offset: int) -> str | None:
+        declarations = list(
+            re.finditer(
+                r"\b(?:export\s+(?:default\s+)?)?"
+                r"(?:function\s+([A-Z][A-Za-z0-9_$]*)"
+                r"|(?:const|let|var)\s+([A-Z][A-Za-z0-9_$]*)"
+                r"\s*(?::[^=]+)?=)",
+                content[:offset],
+            )
+        )
+        if not declarations:
+            return None
+        match = declarations[-1]
+        return match.group(1) or match.group(2)
+
+    @staticmethod
+    def _typescript_arrow_signature(content: str, match: re.Match) -> str:
+        prefix = match.group(0).strip()
+        arrow = content.find("=>", match.start(), match.end() + 256)
+        if arrow < 0:
+            return prefix
+        brace = content.find("{", arrow, arrow + 512)
+        if brace < 0:
+            return prefix
+        depth = 1
+        for index in range(brace + 1, len(content)):
+            if content[index] == "{":
+                depth += 1
+            elif content[index] == "}":
+                depth -= 1
+                if depth == 0:
+                    body = re.sub(r"\s+", " ", content[match.start():index + 1].strip())
+                    return body
+        return prefix
 
     def _extract_java(self, path: str, content: str) -> SourceAnalysisResult:
         result = SourceAnalysisResult()
