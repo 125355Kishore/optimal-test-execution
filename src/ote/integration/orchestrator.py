@@ -6,6 +6,7 @@ import re
 import smtplib
 import subprocess
 import uuid
+from collections import deque
 from pathlib import Path, PurePosixPath
 from typing import Callable
 
@@ -297,6 +298,30 @@ class OTEIntegrationOrchestrator:
         directly_impacted: list[dict] = []
         direct_keys: set[tuple[str, str]] = set()
         direct_names: set[str] = set()
+        not_impacted: list[dict] = []
+        not_impacted_keys: set[tuple[str, str]] = set()
+        not_impacted_names: set[str] = set()
+
+        dependency_analysis = mapping_review.get("dependency_analysis") or {}
+        dependency_complete = dependency_analysis.get("complete") is True
+        edges = dependency_analysis.get("dependency_edges") or []
+        adjacency: dict[str, set[str]] = {}
+        for edge in edges:
+            source = str(edge.get("from", "")).replace("\\", "/").casefold()
+            target = str(edge.get("to", "")).replace("\\", "/").casefold()
+            if source and target:
+                adjacency.setdefault(target, set()).add(source)
+
+        changed_component_ids: set[str] = set()
+
+        for changed_file in change_report.get("changed_files", []):
+            changed_path = str(changed_file.get("path", "")).replace("\\", "/").casefold()
+            for component in mapping_review.get("application_components", []):
+                component_file = str(component.get("file", "")).replace("\\", "/").casefold()
+                if component_file == changed_path:
+                    changed_component_ids.add(
+                        str(component.get("component_id", "")).replace("\\", "/").casefold()
+                    )
 
         for mapping in mapping_review.get("proposed_mappings", []):
             if mapping.get("classification") != "DIRECT_VERIFIED":
@@ -320,6 +345,82 @@ class OTEIntegrationOrchestrator:
                 ):
                     matched_evidence.append(evidence)
             if not matched_evidence:
+                evidence_component_ids = {
+                    str(evidence.get("application_component_id", "")).replace("\\", "/").casefold()
+                    for evidence in mapping.get("evidence", [])
+                    if evidence.get("application_component_id")
+                }
+                reachable: set[str] = set()
+                queue = deque(sorted(changed_component_ids))
+                while queue:
+                    component_id = queue.popleft()
+                    if component_id in reachable:
+                        continue
+                    reachable.add(component_id)
+                    queue.extend(adjacency.get(component_id, set()) - reachable)
+
+                scenario_component_is_disjoint = bool(evidence_component_ids) and not (
+                    evidence_component_ids & reachable
+                )
+                evidence_files = {
+                    component_id.split("::", 1)[0]
+                    for component_id in evidence_component_ids
+                }
+                if (
+                    dependency_complete
+                    and scenario_component_is_disjoint
+                    and evidence_files.isdisjoint(changed_paths)
+                ):
+                    source_location = mapping.get("scenario_source_location") or {}
+                    feature_file = source_location.get("feature_file", "")
+                    key = cls._scenario_key(
+                        feature_file,
+                        mapping.get("scenario_name", ""),
+                    )
+                    not_impacted_keys.add(key)
+                    not_impacted_names.add(
+                        str(mapping.get("scenario_name", "")).strip().casefold()
+                    )
+                    not_impacted.append(
+                        {
+                            "scenario_id": mapping["scenario_id"],
+                            "scenario_name": mapping["scenario_name"],
+                            "scenario_file": feature_file,
+                            "classification": "NOT_IMPACTED_WITH_EVIDENCE",
+                            "changed_component": sorted(changed_component_ids),
+                            "relevant_application_components": sorted(
+                                evidence_component_ids
+                            ),
+                            "dependency_traversal": {
+                                "complete": True,
+                                "reachable_from_changed_components": sorted(reachable),
+                                "scenario_component_reachable": False,
+                            },
+                            "reason": (
+                                "Changed-component dependency traversal cannot reach "
+                                "the scenario's verified application component."
+                            ),
+                            "evidence": [
+                                {
+                                    "application_source": evidence.get("application_source"),
+                                    "application_component_id": evidence.get(
+                                        "application_component_id"
+                                    ),
+                                    "evidence_type": evidence.get("evidence_type"),
+                                    "evidence_reference": evidence.get(
+                                        "evidence_reference"
+                                    ),
+                                }
+                                for evidence in mapping.get("evidence", [])
+                            ],
+                            "application_commit": mapping_review.get(
+                                "application_commit"
+                            ),
+                            "automation_commit": mapping_review.get(
+                                "automation_commit"
+                            ),
+                        }
+                    )
                 continue
             source_location = mapping.get("scenario_source_location") or {}
             feature_file = source_location.get("feature_file", "")
@@ -360,8 +461,15 @@ class OTEIntegrationOrchestrator:
                 ) not in direct_keys
                 and str(item.get("scenario_name", "")).strip().casefold()
                 not in direct_names
+                and cls._scenario_key(
+                    item.get("scenario_file", ""),
+                    item.get("scenario_name", ""),
+                ) not in not_impacted_keys
+                and str(item.get("scenario_name", "")).strip().casefold()
+                not in not_impacted_names
             )
         ]
+        impact_report["not_impacted_scenarios"] = not_impacted
         impact_report["unknown_mappings"] = impact_report["unresolved_impacts"]
         impact_report["analysis_status"] = "completed"
         return impact_report
@@ -376,7 +484,12 @@ class OTEIntegrationOrchestrator:
             cls._scenario_key(item.get("scenario_file", ""), item.get("scenario_name", ""))
             for item in impact_report.get("impacted_scenarios", [])
         }
+        not_impacted_keys = {
+            cls._scenario_key(item.get("scenario_file", ""), item.get("scenario_name", ""))
+            for item in impact_report.get("not_impacted_scenarios", [])
+        }
         impacted_ids: list[str] = []
+        not_impacted_ids: list[str] = []
         changed_paths = {
             str(item).split("::", 1)[0].replace("\\", "/").casefold()
             for item in impact_report.get("changed_components", [])
@@ -437,16 +550,34 @@ class OTEIntegrationOrchestrator:
             )
             if is_impacted:
                 impacted_ids.append(item["scenario_id"])
+            if key in not_impacted_keys:
+                not_impacted_ids.append(item["scenario_id"])
+            negative_evidence = next(
+                (
+                    negative
+                    for negative in impact_report.get("not_impacted_scenarios", [])
+                    if cls._scenario_key(
+                        negative.get("scenario_file", ""),
+                        negative.get("scenario_name", ""),
+                    ) == key
+                ),
+                None,
+            )
+            mapping_type = (
+                "DIRECT"
+                if is_impacted and verified
+                else (
+                    "NOT_IMPACTED_WITH_EVIDENCE"
+                    if negative_evidence
+                    else classification or "UNKNOWN"
+                )
+            )
             scenario_mappings.append(
                 {
                     "scenario_id": item["scenario_id"],
                     "scenario_name": item["scenario_name"],
                     "scenario_file": feature_file,
-                    "mapping_type": (
-                        "DIRECT"
-                        if verified
-                        else classification or "UNKNOWN"
-                    ),
+                    "mapping_type": mapping_type,
                     "evidence": item.get("evidence", []),
                     "reason": (
                         f"{impact_reasons.get(key, 'No changed-component impact was identified.')} "
@@ -481,6 +612,7 @@ class OTEIntegrationOrchestrator:
             "scenario_mappings": scenario_mappings,
             "require_complete_mappings": True,
             "impacted_scenario_ids": sorted(set(impacted_ids)),
+            "not_impacted_scenario_ids": sorted(set(not_impacted_ids)),
             "impact_analysis_status": impact_report.get("analysis_status"),
             "unresolved_dependencies": unresolved,
             "dependency_cycles": dependency_analysis.get("cycles", []),

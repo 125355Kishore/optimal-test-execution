@@ -186,6 +186,12 @@ class TestSelectionEngine:
             fallback_reasons.append(
                 "DIRECT mapping evidence is missing or references a stale scenario"
             )
+        safe_exclusions = [
+            mapping
+            for mapping in mapping_report.get("scenario_mappings", [])
+            if mapping.get("mapping_type") == "NOT_IMPACTED_WITH_EVIDENCE"
+            and mapping.get("scenario_id") in scenarios
+        ]
         mapping_ids = [
             item.get("scenario_id")
             for item in mapping_report.get("scenario_mappings", [])
@@ -375,6 +381,11 @@ class TestSelectionEngine:
                 selected_ids = sorted({
                     mapping["scenario_id"] for mapping in direct_mappings
                 })
+                selected_ids = sorted(set(selected_ids).union(
+                    scenario_id
+                    for scenario_id in self.mandatory_scenario_ids
+                    if scenario_id in scenarios
+                ))
             else:
                 effective = "EXTENDED"
                 selected_ids = sorted({
@@ -436,8 +447,18 @@ class TestSelectionEngine:
                         else "Mandatory critical regression scenario"
                     )
             else:
+                negative = next(
+                    (
+                        mapping
+                        for mapping in safe_exclusions
+                        if mapping["scenario_id"] == scenario_id
+                    ),
+                    None,
+                )
                 selection_reasons[scenario_id] = (
-                    "No verified DIRECT impact mapping was selected"
+                    negative["reason"]
+                    if negative
+                    else "No verified DIRECT impact mapping was selected"
                 )
 
         analysis_status = "completed"

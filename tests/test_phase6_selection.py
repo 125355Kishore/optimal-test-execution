@@ -128,6 +128,36 @@ def test_single_direct_optimal():
     assert len(report["selected_scenarios"]) == 1
 
 
+def test_verified_safe_exclusions_reduce_optimal_subset():
+    inv = inventory(names=["direct impact", "independent input"])
+    direct = direct_mapping("direct impact")
+    negative = {
+        "scenario_id": scenario("features/login.feature", "independent input", 2),
+        "scenario_name": "independent input",
+        "scenario_file": "features/login.feature",
+        "mapping_type": "NOT_IMPACTED_WITH_EVIDENCE",
+        "reason": "Dependency traversal cannot reach the independent input component.",
+        "evidence": [{"application_component_id": "src/input.tsx::AnalysisForm"}],
+        "affected_features": [],
+    }
+    report = selector().select(
+        change_report(
+            changed_files=[
+                {
+                    "path": "src/results.tsx",
+                    "change_type": "modified",
+                    "changed_symbols": [],
+                }
+            ]
+        ),
+        inv,
+        mapping_report(mappings=[direct, negative]),
+    )
+    assert report["effective_mode"] == "OPTIMAL"
+    assert report["selected_scenarios"] == [scenario("features/login.feature", "direct impact", 1)]
+    assert report["excluded_scenarios"] == [scenario("features/login.feature", "independent input", 2)]
+
+
 @pytest.mark.parametrize("mode", ["OPTIMAL", "EXTENDED"])
 def test_inferred_only_falls_back_to_full(mode: str):
     inv = inventory()
