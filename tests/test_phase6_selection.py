@@ -138,6 +138,21 @@ def test_verified_safe_exclusions_reduce_optimal_subset():
         "mapping_type": "NOT_IMPACTED_WITH_EVIDENCE",
         "reason": "Dependency traversal cannot reach the independent input component.",
         "evidence": [{"application_component_id": "src/input.tsx::AnalysisForm"}],
+        "negative_impact_evidence": {
+            "application_commit": "app-head",
+            "automation_commit": "automation-1",
+            "changed_component": ["src/results.tsx::ResultsDisplay"],
+            "relevant_application_components": ["src/input.tsx::AnalysisForm"],
+            "dependency_traversal": {
+                "complete": True,
+                "reachable_from_changed_components": ["src/results.tsx::ResultsDisplay"],
+                "scenario_component_reachable": False,
+            },
+            "evidence": [{
+                "application_component_id": "src/input.tsx::AnalysisForm",
+                "application_source": {"file": "src/input.tsx", "line": 1},
+            }],
+        },
         "affected_features": [],
     }
     report = selector().select(
@@ -156,6 +171,81 @@ def test_verified_safe_exclusions_reduce_optimal_subset():
     assert report["effective_mode"] == "OPTIMAL"
     assert report["selected_scenarios"] == [scenario("features/login.feature", "direct impact", 1)]
     assert report["excluded_scenarios"] == [scenario("features/login.feature", "independent input", 2)]
+
+
+def test_stale_negative_impact_evidence_forces_full():
+    inv = inventory(names=["direct impact", "independent input"])
+    negative = {
+        "scenario_id": scenario("features/login.feature", "independent input", 2),
+        "scenario_name": "independent input",
+        "scenario_file": "features/login.feature",
+        "mapping_type": "NOT_IMPACTED_WITH_EVIDENCE",
+        "negative_impact_evidence": {
+            "application_commit": "stale-app",
+            "automation_commit": "automation-1",
+            "changed_component": ["src/results.tsx::ResultsDisplay"],
+            "relevant_application_components": ["src/input.tsx::AnalysisForm"],
+            "dependency_traversal": {
+                "complete": True,
+                "reachable_from_changed_components": [],
+                "scenario_component_reachable": False,
+            },
+            "evidence": [{
+                "application_component_id": "src/input.tsx::AnalysisForm",
+            }],
+        },
+    }
+    report = selector().select(
+        change_report(
+            changed_files=[{"path": "src/results.tsx", "change_type": "modified"}]
+        ),
+        inv,
+        mapping_report(mappings=[direct_mapping("direct impact"), negative]),
+    )
+    assert report["effective_mode"] == "FULL"
+    assert len(report["selected_scenarios"]) == 2
+    assert any(
+        "revision-matched dependency evidence" in reason
+        for reason in report["fallback_reasons"]
+    )
+
+
+def test_reachable_negative_impact_component_forces_full():
+    inv = inventory(names=["direct impact", "independent input"])
+    negative = {
+        "scenario_id": scenario("features/login.feature", "independent input", 2),
+        "scenario_name": "independent input",
+        "scenario_file": "features/login.feature",
+        "mapping_type": "NOT_IMPACTED_WITH_EVIDENCE",
+        "negative_impact_evidence": {
+            "application_commit": "app-head",
+            "automation_commit": "automation-1",
+            "changed_component": ["src/results.tsx::ResultsDisplay"],
+            "relevant_application_components": ["src/input.tsx::AnalysisForm"],
+            "dependency_traversal": {
+                "complete": True,
+                "reachable_from_changed_components": [
+                    "src/input.tsx::AnalysisForm",
+                ],
+                "scenario_component_reachable": False,
+            },
+            "evidence": [{
+                "application_component_id": "src/input.tsx::AnalysisForm",
+            }],
+        },
+    }
+    report = selector().select(
+        change_report(
+            changed_files=[{"path": "src/results.tsx", "change_type": "modified"}]
+        ),
+        inv,
+        mapping_report(mappings=[direct_mapping("direct impact"), negative]),
+    )
+    assert report["effective_mode"] == "FULL"
+    assert any(
+        "revision-matched dependency evidence" in reason
+        for reason in report["fallback_reasons"]
+    )
 
 
 @pytest.mark.parametrize("mode", ["OPTIMAL", "EXTENDED"])

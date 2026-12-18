@@ -307,6 +307,11 @@ generated mapping verification report.**
   explanation/status, and both repository revisions.
 - Analyze shared/static dependencies, unresolved imports, dynamic dependency
   expressions, dependency cycles, and unresolved Cucumber steps.
+- Attribute relative-import edges to the top-level component that actually uses
+  the import; nested handlers and local values are not component consumers.
+- Carry negative-impact evidence with complete dependency traversal and exact
+  application/automation revisions. The selector rejects missing or stale
+  exclusion evidence and retains FULL fallback.
 - Add an OPTIMAL readiness gate. Selection falls back to FULL when readiness is
   blocked, including for no-change decisions.
 - Add review report and authorized manual approval CLI commands. Reviewer
@@ -343,6 +348,14 @@ review, and discovered application components. UI locator evidence is exact
 source-level evidence but does not assert runtime visibility. If any criterion
 is missing, FULL fallback remains in effect; manual approval cannot bypass
 stale revisions or unresolved dependency risks.
+
+The development workflow's bootstrap baseline is application commit
+`291249fdf060d4680c2583abde12338b099d2af0`, which Run #21 validated with a
+successful FULL execution and 8/8 scenarios passing against automation
+`b0cda6cbdbfde9a8fbdf64cf065d508c0b1fa187`. This is development-only evidence;
+it does not authorize or modify a production baseline. A workflow-only push
+still does not demonstrate optimal selection for an application behavior
+change.
 
 ### Real repository validation
 

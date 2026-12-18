@@ -186,12 +186,26 @@ class TestSelectionEngine:
             fallback_reasons.append(
                 "DIRECT mapping evidence is missing or references a stale scenario"
             )
-        safe_exclusions = [
+        negative_mappings = [
             mapping
             for mapping in mapping_report.get("scenario_mappings", [])
             if mapping.get("mapping_type") == "NOT_IMPACTED_WITH_EVIDENCE"
-            and mapping.get("scenario_id") in scenarios
         ]
+        safe_exclusions = [
+            mapping
+            for mapping in negative_mappings
+            if mapping.get("scenario_id") in scenarios
+            and self._has_current_negative_evidence(mapping, mapping_report)
+        ]
+        invalid_negative_mappings = [
+            mapping
+            for mapping in negative_mappings
+            if mapping not in safe_exclusions
+        ]
+        if invalid_negative_mappings:
+            fallback_reasons.append(
+                "NOT_IMPACTED mappings lack complete, revision-matched dependency evidence"
+            )
         mapping_ids = [
             item.get("scenario_id")
             for item in mapping_report.get("scenario_mappings", [])
@@ -220,7 +234,7 @@ class TestSelectionEngine:
             mapping
             for mapping in mapping_report.get("scenario_mappings", [])
             if mapping.get("mapping_type") == "UNKNOWN"
-        ]
+        ] + invalid_negative_mappings
         unresolved_dependencies = mapping_report.get("unresolved_dependencies", [])
 
         if inferred_mappings:
@@ -507,3 +521,62 @@ class TestSelectionEngine:
             "analysis_status": analysis_status,
             "selection_timestamp": datetime.now(timezone.utc).isoformat(),
         }
+
+    @staticmethod
+    def _has_current_negative_evidence(mapping: dict, mapping_report: dict) -> bool:
+        proof = mapping.get("negative_impact_evidence")
+        if not isinstance(proof, dict):
+            return False
+        if (
+            proof.get("application_commit") != mapping_report.get("application_commit")
+            or proof.get("automation_commit") != mapping_report.get("automation_commit")
+            or not proof.get("application_commit")
+            or not proof.get("automation_commit")
+        ):
+            return False
+        traversal = proof.get("dependency_traversal")
+        if (
+            not isinstance(traversal, dict)
+            or traversal.get("complete") is not True
+            or traversal.get("scenario_component_reachable") is not False
+        ):
+            return False
+        changed_components = proof.get("changed_component")
+        relevant_components = proof.get("relevant_application_components")
+        evidence = proof.get("evidence")
+        if (
+            not isinstance(changed_components, list)
+            or not changed_components
+            or not all(
+                isinstance(component, str) and component
+                for component in changed_components
+            )
+            or not isinstance(relevant_components, list)
+            or not relevant_components
+            or not all(
+                isinstance(component, str) and component
+                for component in relevant_components
+            )
+            or not isinstance(evidence, list)
+            or not evidence
+        ):
+            return False
+        reachable = traversal.get("reachable_from_changed_components")
+        if not isinstance(reachable, list) or not all(
+            isinstance(component, str) and component for component in reachable
+        ):
+            return False
+        relevant_component_ids = {
+            component.casefold() for component in relevant_components
+        }
+        if relevant_component_ids.intersection(
+            component.casefold() for component in reachable
+        ):
+            return False
+        evidenced_components = {
+            item.get("application_component_id", "").casefold()
+            for item in evidence
+            if isinstance(item, dict)
+            and isinstance(item.get("application_component_id"), str)
+        }
+        return relevant_component_ids.issubset(evidenced_components)

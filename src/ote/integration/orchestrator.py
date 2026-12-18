@@ -579,6 +579,7 @@ class OTEIntegrationOrchestrator:
                     "scenario_file": feature_file,
                     "mapping_type": mapping_type,
                     "evidence": item.get("evidence", []),
+                    "negative_impact_evidence": negative_evidence,
                     "reason": (
                         f"{impact_reasons.get(key, 'No changed-component impact was identified.')} "
                         f"{item.get('verification_explanation', '')}".strip()

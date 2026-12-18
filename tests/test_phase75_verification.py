@@ -436,6 +436,51 @@ def test_shared_component_dependency_is_reported(repositories):
     assert len(shared[0]["consumers"]) == 2
 
 
+def test_nested_declarations_do_not_inflate_component_consumers(repositories):
+    application, automation, _, _ = repositories
+    (application / "src" / "ResultsDisplay.tsx").write_text(
+        "export function ResultsDisplay() { return <section />; }\n",
+        encoding="utf-8",
+    )
+    (application / "src" / "AnalysisForm.tsx").write_text(
+        "export function AnalysisForm() { return <form />; }\n",
+        encoding="utf-8",
+    )
+    (application / "src" / "App.tsx").write_text(
+        "import { AnalysisForm } from './AnalysisForm';\n"
+        "import { ResultsDisplay } from './ResultsDisplay';\n"
+        "export function App() {\n"
+        "  const handleAnalyse = () => {};\n"
+        "  const response = {};\n"
+        "  return <><AnalysisForm onAnalyse={handleAnalyse} />"
+        "<ResultsDisplay result={response} /></>;\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    git(application, "add", "-A")
+    git(application, "commit", "-m", "add app component consumers")
+
+    discovery = ApplicationFeatureDiscovery(application).discover()
+    report = VerifiedMappingEngine(application, automation)._dependency_analysis(
+        discovery, [], []
+    )
+    results_display_edges = [
+        edge
+        for edge in discovery["dependency_edges"]
+        if edge["to"].endswith("ResultsDisplay.tsx::ResultsDisplay")
+    ]
+    assert [edge["from"] for edge in results_display_edges] == ["src/App.tsx::App"]
+    assert not any(
+        item["component_id"].endswith("ResultsDisplay.tsx::ResultsDisplay")
+        for item in report["shared_dependencies"]
+    )
+    assert not any(
+        edge["from"].endswith("App.tsx::handleAnalyse")
+        or edge["from"].endswith("App.tsx::response")
+        for edge in discovery["dependency_edges"]
+    )
+
+
 def test_unresolved_local_import_blocks_dependency_completeness(repositories):
     application, automation, _, _ = repositories
     source = application / "src" / "Login.tsx"
